@@ -161,6 +161,19 @@ export default function Privacy() {
           versions of a site. We record the site&apos;s name, its owner, and any
           takedown by an operator, with who placed it and why.
         </li>
+        <li>
+          <strong>Forms on published sites.</strong> When a visitor sends a form
+          on a site published with vibld, we store what they entered, with the
+          time, in Cloudflare D1 for the site&apos;s owner, and email the owner
+          a copy through Resend (the owner can turn the email off). The owner
+          decides what the form asks and what is done with the answers. We keep
+          responses only to show them to the owner and do not use them for
+          anything else. On <code>vibld-preview.dev</code> addresses the form
+          can be checked with Cloudflare Turnstile. A visitor&apos;s IP address
+          is used, without storing it, to limit how fast forms can be sent.
+          Visitors who want a response seen, changed or removed should contact
+          the site&apos;s owner, who can remove it in the builder.
+        </li>
       </ul>
 
       <h2>This website</h2>
@@ -283,6 +296,10 @@ export default function Privacy() {
           site&apos;s name stays reserved to your account. A site an operator
           has taken down keeps its files so the decision can be reviewed or
           undone. Deleting your account takes your sites offline at once.
+        </li>
+        <li>
+          <strong>Form responses</strong>: until the site&apos;s owner removes
+          them, or deletes the project or their account.
         </li>
         <li>
           <strong>Previews</strong>: the container and the copy of your project

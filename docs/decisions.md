@@ -1125,6 +1125,17 @@ recorded here as they are picked up.
     storing, so a test never lands in the inbox.
   - Exported code keeps its forms, which post to an address only vibld
     hosting answers; elsewhere they need a form service of the owner's.
+- **D265. The Privacy Policy describes visitor form responses (Chris,
+  2026-11-13: decision card D265, "Option A").** A bullet under "GitHub,
+  previews and publishing" says what a form stores (the answers and the
+  time, in D1, for the site's owner), the owner's copy by email through
+  Resend, Turnstile on `vibld-preview.dev`, the IP address used for the rate
+  limit without being stored, and that visitors ask the site's owner to see,
+  change or remove a response. "How long we keep it" adds form responses:
+  until the owner removes them or deletes the project or the account. The
+  legal pages' date moves to the day it ships. Turnstile is worded as "can
+  be checked" because the live publish Worker has no Turnstile keys yet
+  (Chris, 2026-12-14: decision card, "Say 'can be checked'").
 
 ### Invite-only sites, 2026-10-27
 
@@ -1242,6 +1253,9 @@ ordering and quote screens vibld's designs draw saved nothing.
   requests are (D304), rather than a row in the owner's Supabase as D302
   first said: it then works for every owner with Stripe connected, with no
   Supabase to set up. The owner's Stripe dashboard records every payment.
+  Chris confirmed it on 2026-12-14 (decision card, "Both"): the inbox as
+  built, plus a copy of each paid order to the owner's Supabase when one is
+  connected, in a later change, before ordering is switched on.
 - **D303. Health sites collect no health information (Chris, 2026-10-27:
   decision card D303, "PHI-free rule").** Generated clinic, dental and
   therapy sites take no intake forms, symptoms or insurance details;

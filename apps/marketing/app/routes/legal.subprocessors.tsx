@@ -80,7 +80,7 @@ const CURRENT: Subprocessor[] = [
   {
     name: 'Resend',
     purpose:
-      'Waitlist and account holders’ email addresses, to send the waitlist the email that announces the open beta and occasional product news, and to send account holders occasional product news',
+      'Waitlist and account holders’ email addresses and visitors’ form responses, to send the waitlist the email that announces the open beta and occasional product news, to send account holders occasional product news, and to email site owners the responses visitors send through forms on their published sites',
     location: 'United States',
   },
   {

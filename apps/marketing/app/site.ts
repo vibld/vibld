@@ -153,9 +153,10 @@ export const SITE = {
    * retired (D163), 2026-10-09, when the stock photo services were added
    * as subprocessors (D176), and 2026-10-11, when the Privacy Policy gained
    * its AI assistants section (D220), and 2026-10-12, when it said standing
-   * instructions and style preferences are also stored on the server.
+   * instructions and style preferences are also stored on the server, and
+   * 2026-12-14, when it described visitor form responses (D265).
    */
-  legalEffectiveDate: '2026-10-12',
+  legalEffectiveDate: '2026-12-14',
   /**
    * Decisions BRAND-01 -- searching "vibld" returns Bible-study sites, because
    * Google reads the word as a misspelling of "Bible". Nothing on-page fixes
