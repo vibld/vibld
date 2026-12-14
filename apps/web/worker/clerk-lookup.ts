@@ -28,6 +28,18 @@ export type ClerkLookupResult =
 
 interface ClerkUser {
   id?: unknown;
+  email_addresses?: unknown;
+}
+
+/** Whether one of the user's addresses is `email`, ignoring case and spaces. */
+function hasEmailAddress(user: ClerkUser, email: string): boolean {
+  const wanted = email.trim().toLowerCase();
+  if (!Array.isArray(user.email_addresses)) return false;
+  return (user.email_addresses as { email_address?: unknown }[]).some(
+    (entry) =>
+      typeof entry?.email_address === 'string' &&
+      entry.email_address.trim().toLowerCase() === wanted,
+  );
 }
 
 export async function findClerkUserIdByEmail(
@@ -45,7 +57,7 @@ export async function findClerkUserIdByEmail(
   let response: Response;
   try {
     response = await fetchImpl(
-      `https://api.clerk.com/v1/users?email_address[]=${encodeURIComponent(email)}`,
+      `https://api.clerk.com/v1/users?email_address=${encodeURIComponent(email)}`,
       {
         headers: { authorization: `Bearer ${env.CLERK_SECRET_KEY}` },
         signal: AbortSignal.timeout(8_000),
@@ -66,18 +78,27 @@ export async function findClerkUserIdByEmail(
     return { ok: false, error: 'Clerk returned an unreadable response.' };
   }
 
-  if (!Array.isArray(body) || body.length === 0) {
-    return { ok: false, error: `No user found for ${email}.` };
-  }
-
-  // Email/password and most social sign-in flows keep addresses unique per
-  // Clerk instance; if that were ever not true, the first match is at least
-  // a defensible default rather than an error the admin cannot act on.
-  const first = (body as ClerkUser[])[0];
-  if (typeof first?.id !== 'string') {
+  if (!Array.isArray(body)) {
     return { ok: false, error: 'Clerk returned an unexpected response shape.' };
   }
-  return { ok: true, userId: first.id };
+
+  // Only a user that actually holds the address counts. Clerk ignores a
+  // query parameter it does not know and then lists every user, newest
+  // first, so taking the first entry on trust once credited the newest
+  // sign-up instead of the account the admin typed (2026-12-14).
+  const matches = (body as ClerkUser[]).filter(
+    (user) => typeof user?.id === 'string' && hasEmailAddress(user, email),
+  );
+  if (matches.length === 0) {
+    return { ok: false, error: `No user found for ${email}.` };
+  }
+  if (matches.length > 1) {
+    return {
+      ok: false,
+      error: `More than one user has ${email}; look them up in Clerk.`,
+    };
+  }
+  return { ok: true, userId: matches[0].id as string };
 }
 
 /**
