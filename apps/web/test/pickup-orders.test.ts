@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { KEYS_FILE_PATH, ORDER_MENU_PATH } from '@vibld/core';
+import {
+  KEYS_FILE_PATH,
+  MAX_STORED_SUBMISSIONS,
+  MAX_UNPAID_ORDERS,
+  ORDER_MENU_PATH,
+} from '@vibld/core';
 import type { PricedLine } from '@vibld/core';
 
 import {
@@ -407,6 +412,78 @@ describe('back from Checkout (D302)', () => {
     fake.sessions.set('cs_9', 'paid');
     assert.equal((await back(ORDER_ID, 'cs_9')).status, 404);
     assert.equal((await back('not-an-id', 'cs_1')).status, 404);
+  });
+});
+
+describe('the caps on stored orders (D320)', () => {
+  const fill = async (db: SqliteD1Database, count: number, status: string) => {
+    await db
+      .prepare(
+        `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?1)
+         INSERT INTO form_submissions (id, project_id, form, data, status, created_at)
+         SELECT 'fill-' || ?2 || '-' || i, 'p1', 'order', '{}', ?2, ?3 FROM n`,
+      )
+      .bind(count, status, NOW.toISOString())
+      .run();
+  };
+
+  it('stops taking orders at the cap on unpaid ones, and only then', async () => {
+    const { db, order, rows } = await world();
+    await fill(db, MAX_UNPAID_ORDERS - 1, 'unpaid');
+    assert.equal((await order(FIELDS)).status, 303);
+    assert.equal((await order(FIELDS)).status, 503);
+    assert.equal(
+      (await rows()).filter((row) => row.status === 'unpaid').length,
+      MAX_UNPAID_ORDERS,
+    );
+  });
+
+  it('does not count unpaid orders toward the cap on stored responses', async () => {
+    const { db, order } = await world();
+    await fill(db, MAX_STORED_SUBMISSIONS - 1, 'new');
+    await fill(db, 50, 'unpaid');
+    assert.equal((await order(FIELDS)).status, 303);
+    await fill(db, 1, 'won');
+    assert.equal((await order(FIELDS)).status, 503);
+  });
+});
+
+describe('settling orders left unpaid across sites (D320)', () => {
+  it('asks about every site’s newest order however many one site has open', async () => {
+    const { db, order, fake, env } = await world();
+    await order(FIELDS);
+    fake.sessions.set('cs_1', 'paid');
+    // Another site with far more open carts, all newer than this one.
+    const later = new Date(NOW.getTime() + 60_000).toISOString();
+    await db
+      .prepare(
+        `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 60)
+         INSERT INTO form_submissions
+           (id, project_id, form, data, status, created_at,
+            checkout_account, checkout_session)
+         SELECT 'flood-' || i, 'p2', 'order', '{}', 'unpaid', ?1,
+                'acct_x', 'cs_flood_' || i FROM n`,
+      )
+      .bind(later)
+      .run();
+    // And a third with more, all older, so the oldest rows are not it.
+    const earlier = new Date(NOW.getTime() - 60_000).toISOString();
+    await db
+      .prepare(
+        `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 300)
+         INSERT INTO form_submissions
+           (id, project_id, form, data, status, created_at,
+            checkout_account, checkout_session)
+         SELECT 'old-' || i, 'p3', 'order', '{}', 'unpaid', ?1,
+                'acct_x', 'cs_old_' || i FROM n`,
+      )
+      .bind(earlier)
+      .run();
+    const result = await settleOrders(env, {
+      stripe: fake.stripe,
+      now: () => new Date(NOW.getTime() + 5 * 60_000),
+    });
+    assert.equal(result.paid, 1);
   });
 });
 

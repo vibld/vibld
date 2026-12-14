@@ -3,12 +3,14 @@ import { describe, it } from 'node:test';
 
 import { VIBLD_MARK } from '../src/backdrops.ts';
 import {
+  BOOKING_LIMITS_MIGRATION,
   BOOKING_MIGRATION,
   BOOKING_NOTIFY_PATH,
   BOOKING_NOTIFY_SOURCE,
   BOOKING_PATH,
   BOOKING_SOURCE,
   asksForNativeBooking,
+  bookingLimitsPath,
   bookingMigrationPath,
   bookingNativeFiles,
   bookingNativeGuidance,
@@ -92,6 +94,56 @@ describe('bookingNativeGuidance', () => {
       assert.ok(text.includes(part), part);
     }
     assert.equal(bookingNativeGuidance('Portfolio site'), null);
+  });
+});
+
+describe('bookingLimitsPath (D320)', () => {
+  const migration = (path: string) => ({ path, content: '' });
+
+  it('goes after the booking migration in a new project', () => {
+    assert.equal(
+      bookingLimitsPath(
+        [migration('supabase/migrations/20261101000002_booking_data.sql')],
+        'supabase/migrations/20261101000001_vibld_booking.sql',
+      ),
+      'supabase/migrations/20261101000003_vibld_booking_limits.sql',
+    );
+  });
+
+  it('goes after every migration in a project that has run the booking one', () => {
+    const booking = 'supabase/migrations/20261027000000_vibld_booking.sql';
+    assert.equal(
+      bookingLimitsPath(
+        [
+          migration(booking),
+          migration('supabase/migrations/20261120000000_menu.sql'),
+        ],
+        booking,
+      ),
+      'supabase/migrations/20261120000001_vibld_booking_limits.sql',
+    );
+  });
+
+  it('stays where it is once written', () => {
+    const limits =
+      'supabase/migrations/20261027000001_vibld_booking_limits.sql';
+    assert.equal(
+      bookingLimitsPath(
+        [
+          migration(limits),
+          migration('supabase/migrations/20261201000000_later.sql'),
+        ],
+        'supabase/migrations/20261027000000_vibld_booking.sql',
+      ),
+      limits,
+    );
+  });
+
+  it('caps bookings per email per day, canceled ones included', () => {
+    assert.match(BOOKING_LIMITS_MIGRATION, /before insert on public\.bookings/);
+    assert.match(BOOKING_LIMITS_MIGRATION, /interval '1 day'\) >= 4 then/);
+    assert.match(BOOKING_LIMITS_MIGRATION, /raise exception 'too_often'/);
+    assert.ok(!BOOKING_LIMITS_MIGRATION.includes("status = 'confirmed'"));
   });
 });
 
@@ -204,6 +256,7 @@ describe('bookingNativeFiles', () => {
       [
         BOOKING_PATH,
         'supabase/migrations/20261027000000_vibld_booking.sql',
+        'supabase/migrations/20261027000001_vibld_booking_limits.sql',
         BOOKING_NOTIFY_PATH,
       ],
     );

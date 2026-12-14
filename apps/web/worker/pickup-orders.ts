@@ -1,8 +1,10 @@
 import {
   MAX_ORDER_NOTE_CHARS,
   MAX_STORED_SUBMISSIONS,
+  MAX_UNPAID_ORDERS,
   ORDER_FORM,
   ORDER_MENU_PATH,
+  STORED_SUBMISSION_SQL,
   UNPAID_STATUS,
   applicationFeeCents,
   formatCents,
@@ -338,14 +340,19 @@ export async function handleOrder(
   };
   const orderId = (deps.newId ?? (() => crypto.randomUUID()))();
   // The project's cap on stored responses holds for orders too, checked in
-  // the write as apps/publish checks it for a form.
+  // the write as apps/publish checks it for a form. Unpaid orders are not
+  // counted in it, so orders nobody pays for cannot close the site's other
+  // forms; they have their own, smaller cap (D320).
   const written = await db
     .prepare(
       `INSERT INTO form_submissions
          (id, project_id, form, data, slot, status, created_at,
           checkout_account)
        SELECT ?1, ?2, ?3, ?4, NULL, ?5, ?6, ?7
-        WHERE (SELECT COUNT(*) FROM form_submissions WHERE project_id = ?2) < ?8`,
+        WHERE (SELECT COUNT(*) FROM form_submissions
+                WHERE project_id = ?2 AND ${STORED_SUBMISSION_SQL}) < ?8
+          AND (SELECT COUNT(*) FROM form_submissions
+                WHERE project_id = ?2 AND status = '${UNPAID_STATUS}') < ?9`,
     )
     .bind(
       orderId,
@@ -356,6 +363,7 @@ export async function handleOrder(
       now.toISOString(),
       shop.accountId,
       MAX_STORED_SUBMISSIONS,
+      MAX_UNPAID_ORDERS,
     )
     .run();
   if ((written.meta?.changes ?? 0) === 0) return closed();
@@ -482,8 +490,16 @@ export interface SettleResult {
 
 /** How many unpaid orders one run asks Stripe about: the newest first. */
 const SETTLE_NEWEST_ROWS = 20;
+/**
+ * Each project's newest few first of all (D320), so a flood of carts on
+ * one site, or on a few, cannot push another site's paid order out of the
+ * newest rows for longer than a run.
+ */
+const SETTLE_PER_PROJECT_ROWS = 2;
+/** At most this many rows from the per-project part in one run. */
+const SETTLE_PROJECT_ROWS = 30;
 /** And the oldest, so abandoned carts still age out under load. */
-const SETTLE_OLDEST_ROWS = 5;
+const SETTLE_OLDEST_ROWS = 20;
 /** And a few at random from the rest, so none is left out for long. */
 const SETTLE_RANDOM_ROWS = 10;
 /**
@@ -523,6 +539,19 @@ export async function settleOrders(
       `SELECT id, checkout_account, checkout_session, created_at,
               MIN(rank) AS rank FROM (
          SELECT * FROM (
+           SELECT id, checkout_account, checkout_session, created_at, rank
+             FROM (
+               SELECT id, checkout_account, checkout_session, created_at,
+                      -1 AS rank,
+                      ROW_NUMBER() OVER (
+                        PARTITION BY project_id ORDER BY created_at DESC
+                      ) AS place
+                 FROM form_submissions
+                WHERE status = '${UNPAID_STATUS}' AND created_at <= ?1)
+            WHERE place <= ?5
+            ORDER BY created_at DESC LIMIT ?6)
+         UNION ALL
+         SELECT * FROM (
            SELECT id, checkout_account, checkout_session, created_at, 0 AS rank
              FROM form_submissions
             WHERE status = '${UNPAID_STATUS}' AND created_at <= ?1
@@ -542,7 +571,14 @@ export async function settleOrders(
        GROUP BY id
        ORDER BY rank, created_at DESC`,
     )
-    .bind(asked, SETTLE_NEWEST_ROWS, SETTLE_OLDEST_ROWS, SETTLE_RANDOM_ROWS)
+    .bind(
+      asked,
+      SETTLE_NEWEST_ROWS,
+      SETTLE_OLDEST_ROWS,
+      SETTLE_RANDOM_ROWS,
+      SETTLE_PER_PROJECT_ROWS,
+      SETTLE_PROJECT_ROWS,
+    )
     .all<{
       id: string;
       checkout_account: string | null;

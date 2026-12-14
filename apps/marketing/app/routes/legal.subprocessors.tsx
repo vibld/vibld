@@ -45,7 +45,7 @@ const CURRENT: Subprocessor[] = [
   {
     name: 'Stripe, Inc.',
     purpose:
-      'Payments, subscriptions, and the card you save for the Free plan’s monthly allowance. Receives your card and billing details directly',
+      'Payments, subscriptions, the card you save for the Free plan’s monthly allowance, and visitor payments and pickup orders on published sites. Receives card and billing details directly, and a paying visitor’s email address',
     location: 'United States',
   },
   {

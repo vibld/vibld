@@ -310,6 +310,30 @@ function mayGoPrivate(project: ProjectRecord, tier: Tier): boolean {
 /** The refusal's code, so the builder can offer the plan and the pass. */
 export const SITE_ACCESS_PLAN_CODE = 'site_access_plan';
 
+/**
+ * Why a publish to this project's site is refused, or null (D321): a
+ * private site whose owner may no longer make it private, on the Free plan
+ * with no Event pass in force for it. Such a site stays private and online
+ * as it is; new content waits for a plan or a pass, or for the site to be
+ * made public. Null too for a project that is not the caller's, which the
+ * publish route refuses on its own.
+ */
+export async function privatePublishRefusal(
+  store: Pick<ProjectStore, 'find'>,
+  tierOf: (userId: string) => Promise<Tier>,
+  userId: string,
+  projectId: string,
+): Promise<{ error: string; code: string } | null> {
+  const project = await store.find(userId, projectId);
+  if (!project || project.access.mode === 'public') return null;
+  if (mayGoPrivate(project, await tierOf(userId))) return null;
+  return {
+    error:
+      'This site is private, and publishing to a private site needs the Build or Ship plan, or an Event pass for this site. It stays online as it is. Make it public to publish, or choose a plan or a pass.',
+    code: SITE_ACCESS_PLAN_CODE,
+  };
+}
+
 function fail(status: number, error: string): GuardResult<never> {
   return { ok: false, status, error };
 }
@@ -1176,7 +1200,8 @@ export async function handleProjects(
   // Turning a private mode on takes a paid plan or an Event pass (D299).
   // Keeping the mode a site already has is never refused, so a site whose
   // plan lapsed stays private, and its owner can still change the password
-  // or make a new link, or open it to anyone.
+  // or make a new link, or open it to anyone. Publishing new content to it
+  // is what waits for a plan or a pass again (D321, `handlePublish`).
   if (patch.value.access?.mode !== undefined) {
     const mode = patch.value.access.mode;
     if (

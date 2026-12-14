@@ -154,7 +154,8 @@ export const SITE = {
    * as subprocessors (D176), and 2026-10-11, when the Privacy Policy gained
    * its AI assistants section (D220), and 2026-10-12, when it said standing
    * instructions and style preferences are also stored on the server, and
-   * 2026-12-14, when it described visitor form responses (D265).
+   * 2026-12-14, when it described visitor form responses (D265) and then
+   * pickup orders and their retention (D322).
    */
   legalEffectiveDate: '2026-12-14',
   /**

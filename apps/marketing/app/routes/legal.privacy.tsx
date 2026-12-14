@@ -172,7 +172,13 @@ export default function Privacy() {
           can be checked with Cloudflare Turnstile. A visitor&apos;s IP address
           is used, without storing it, to limit how fast forms can be sent.
           Visitors who want a response seen, changed or removed should contact
-          the site&apos;s owner, who can remove it in the builder.
+          the site&apos;s owner, who can remove it in the builder. A pickup
+          order is paid through Stripe Checkout on the owner&apos;s own Stripe
+          account: Stripe receives the visitor&apos;s email address with the
+          order, and we store the order and the ids of its Stripe account and
+          checkout session for the owner. An order whose payment is not
+          completed is not shown to the owner and is deleted automatically,
+          usually within two hours.
         </li>
       </ul>
 
@@ -299,7 +305,10 @@ export default function Privacy() {
         </li>
         <li>
           <strong>Form responses</strong>: until the site&apos;s owner removes
-          them, or deletes the project or their account.
+          them or deletes the project. If the owner deletes their account, they
+          are deleted 30 days later, as described below. Pickup orders whose
+          payment is not completed are deleted automatically, usually within two
+          hours.
         </li>
         <li>
           <strong>Previews</strong>: the container and the copy of your project

@@ -342,6 +342,23 @@ export type SubmissionStatus = (typeof SUBMISSION_STATUSES)[number];
  */
 export const UNPAID_STATUS = 'unpaid';
 
+/**
+ * How many unpaid orders one project may hold at a time (D320). Unpaid
+ * rows stay out of `MAX_STORED_SUBMISSIONS`, so orders nobody pays for
+ * cannot close a site's other forms; this cap bounds them instead, and the
+ * settle run drops each one once its Checkout session expires. Set well
+ * above what one visitor can keep open: at the order limit (10 a minute
+ * per address, an IPv6 /64) a row lives about half an hour, so one address
+ * holds about 300 at most, and closing a shop's orders takes several.
+ */
+export const MAX_UNPAID_ORDERS = 1_000;
+
+/**
+ * The SQL condition that counts a row toward `MAX_STORED_SUBMISSIONS`:
+ * every response except an unpaid order (D320).
+ */
+export const STORED_SUBMISSION_SQL = `status <> '${UNPAID_STATUS}'`;
+
 export function isSubmissionStatus(value: unknown): value is SubmissionStatus {
   return (SUBMISSION_STATUSES as readonly unknown[]).includes(value);
 }

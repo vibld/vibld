@@ -69,6 +69,7 @@ import {
 } from './publish-client.ts';
 import type { BuildFailureReason, buildProject } from './publish-client.ts';
 import { LEDGER_CALL_TIMEOUT_MS } from './reserve.ts';
+import { topupKeyFor } from './reserve.ts';
 import type { reserveBudget } from './reserve.ts';
 import { loadReferenceImages } from './reference-images.ts';
 import type { ReferenceImageRef } from './reference-images.ts';
@@ -679,6 +680,7 @@ export interface GenerationWorkflowEnv {
       | 'report'
       | 'finish'
       | 'enter'
+      | 'hold'
       | 'claimSettlement'
       | 'callStarted'
       | 'callFinished'
@@ -1442,6 +1444,89 @@ interface SettlementOutcome {
 }
 
 /**
+ * How long a write to the repair's progress channel may take (D320). Its
+ * own figure rather than the ledger's: the channel is not the ledger, and a
+ * write that does not land in time only leaves the hold to the reclaim.
+ */
+const REPAIR_CHANNEL_TIMEOUT_MS = 10_000;
+
+/** The repair's own progress channel, where Stop finds its hold (D320). */
+function repairChannel(env: GenerationWorkflowEnv, params: WorkflowParams) {
+  return env.RUN_PROGRESS?.getByName(`${params.runId}:repair`);
+}
+
+/**
+ * Record where the repair's own hold is, so a Stop that terminates the
+ * Workflow while the repair runs closes it (D320). Without this the hold
+ * was recorded nowhere: Stop closed only the run's own hold, which the
+ * settle step had already closed, and the terminated step never reached
+ * its `finally`, so the reclaim charged the caller the whole worst case
+ * for a repair they stopped.
+ *
+ * Metered with nothing but the review recorded: a Stop charges the caller
+ * what the review cost and nothing for a repair call it cut off, as a
+ * repair given up on is charged (`settleRepairHold`, `abandoned`). Unlike
+ * that settlement, Stop closes the account layer at the same figure rather
+ * than the worst case, since `settleStopped` closes both layers alike; the
+ * account ceiling can then under-count a repair call already sent. Never
+ * fails the run: a record that could not be written leaves the hold to the
+ * reclaim, as before.
+ */
+async function recordRepairHold(
+  env: GenerationWorkflowEnv,
+  params: WorkflowParams,
+  held: Extract<Awaited<ReturnType<typeof reserveBudget>>, { ok: true }>,
+): Promise<void> {
+  const channel = repairChannel(env, params);
+  if (!channel) return;
+  try {
+    await withinDeadline(
+      Promise.resolve(
+        channel.hold({
+          ...(held.layers.user.id !== undefined
+            ? { reservationId: held.layers.user.id }
+            : {}),
+          topup: held.layers.userReservationKey === topupKeyFor(params.userId),
+          ...(held.layers.account.id !== undefined
+            ? { accountReservationId: held.layers.account.id }
+            : {}),
+          metered: true,
+        }),
+      ),
+      REPAIR_CHANNEL_TIMEOUT_MS,
+    );
+  } catch (error) {
+    console.error('failed to record where a repair is reserved', {
+      runId: params.runId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
+
+/** Record what the review cost on the repair's channel, for a Stop. */
+async function recordReviewCost(
+  env: GenerationWorkflowEnv,
+  params: WorkflowParams,
+  usage: PlanUsage,
+): Promise<void> {
+  const channel = repairChannel(env, params);
+  if (!channel) return;
+  try {
+    await withinDeadline(
+      Promise.resolve(
+        channel.callFinished('review', microUsdOf(usage, params.prices)),
+      ),
+      REPAIR_CHANNEL_TIMEOUT_MS,
+    );
+  } catch (error) {
+    console.error('failed to record what a review cost', {
+      runId: params.runId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
+
+/**
  * Close the repair's own reservation, and never fail the run doing it.
  *
  * The distinction this keeps is between money and files. The reservation is
@@ -1489,6 +1574,17 @@ async function settleRepairHold(
    */
   abandoned = false,
 ): Promise<SettlementOutcome> {
+  // A Stop that got here first has closed this hold already (D320,
+  // `recordRepairHold`), charging what the review measured, and settling
+  // it again would replace that figure. Asking also takes the hold for this
+  // step, so a Stop arriving after leaves it alone.
+  const stopped = await stoppedFirst(repairChannel(env, params));
+  if (stopped !== false) {
+    return {
+      settled: true,
+      ...(stopped.charged !== undefined ? { cost: stopped.charged } : {}),
+    };
+  }
   // Remembered across attempts, because `retrying` reports the last failure
   // and the informative one may not be last (internal PR 196 review). A first attempt
   // that closed the caller's layer and failed on the account's knows what
@@ -1873,6 +1969,7 @@ export async function verifyAndRepair(
       ? { built: true, ...designCounts }
       : { ...builtField, ...designCounts, skipped: 'no-budget' };
   }
+  await recordRepairHold(env, params, held);
 
   // The visual review (D266), inside the hold it is paid from. Bounded on
   // its own for the reason the repair's call is: the hold's life is these
@@ -1891,6 +1988,7 @@ export async function verifyAndRepair(
       );
       review = answered.review;
       reviewUsage = answered.usage;
+      if (answered.usage) await recordReviewCost(env, params, answered.usage);
     } catch (error) {
       // A review that failed for any reason (a timeout, a 429, a refused
       // image, an unreadable reply) is settled as abandoned: the caller is

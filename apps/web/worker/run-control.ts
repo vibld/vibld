@@ -733,12 +733,22 @@ export async function stopBuild(
   // settlement failed gets another try, and one that succeeded is left
   // exactly as it is.
   if (view.state === 'cancelled' && deps.settleStopped) {
-    try {
-      await deps.settleStopped(runId, userId);
-    } catch (error) {
-      // The build is stopped either way, and the reclaim still closes what
-      // this could not. Telling the caller the stop failed would be false.
-      console.error('could not settle a stopped run', { runId, error });
+    // The run's own hold, and the hold of a repair the check bought, which
+    // is recorded on a channel of its own (D320). One with no hold recorded
+    // there is answered "none" and left alone.
+    const repair = `${runId}:repair`;
+    const ids = rows.some((row) => row.run_id === repair)
+      ? [runId, repair]
+      : [runId];
+    for (const id of ids) {
+      try {
+        await deps.settleStopped(id, userId);
+      } catch (error) {
+        // The build is stopped either way, and the reclaim still closes
+        // what this could not. Telling the caller the stop failed would be
+        // false.
+        console.error('could not settle a stopped run', { runId: id, error });
+      }
     }
   }
   return { kind: 'stopped', view };

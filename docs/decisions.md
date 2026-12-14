@@ -1287,6 +1287,47 @@ ordering and quote screens vibld's designs draw saved nothing.
   decision card D306, "Backlog all four").** Toast, the OpenTable Partner
   API, Mindbody and Reserve with Google each need a contract or approval.
 
+### Devil's advocate review, 2026-12-14
+
+An adversarial review of main at 04dfbb1 (PRs 474 to 485) found no auth
+bypass and no way to fake a paid order, and a handful of abuse and billing
+gaps. The report is in the project files, `qc/devils-advocate-2026-12-14.md`.
+
+- **D320. Fix the order flood, form spam and booking email loop now (Chris,
+  2026-12-14: decision card D320, "Fix now in one PR").**
+  - Unpaid pickup orders no longer count toward a site's 10,000 stored
+    responses, so carts nobody pays for cannot close its other forms. They
+    have their own cap, `MAX_UNPAID_ORDERS` (1,000 per project): one
+    address at the order limit holds about 300, so closing a shop's orders
+    takes several. Turnstile on the order form would close the rest.
+  - The settle run asks about each project's two newest open orders first
+    (at most 30 rows), then the 20 newest, the 20 oldest and 10 at random,
+    so a flood on one site cannot hold back a paid order on another.
+  - Per-address rate limits on forms, orders, pay links and the password
+    gate key an IPv6 visitor on their /64 (`rateLimitAddress`).
+  - Native booking gains a second migration, `vibld_booking_limits`: one
+    email can make at most 4 bookings a day, canceled ones included, so
+    book-and-cancel cannot mail an address in a loop. A new file, since
+    projects have run the first. Filling every slot with fresh addresses
+    still needs a captcha (not built).
+  - A Stop during a repair closes the repair's own hold, which is now
+    recorded on the channel `<runId>:repair`, at what the review cost,
+    rather than leaving it for the reclaim to charge in full. Both layers
+    close at that figure, so the account ceiling can under-count a repair
+    call already sent.
+- **D321. A private site after its plan lapses stays private, with no new
+  publishes (Chris, 2026-12-14: decision card D321, "Private, no new
+  publishes").** It stays online and private as it is. Publishing to it,
+  a rollback included, needs a paid plan or an Event pass in force again,
+  or the site made public (`privatePublishRefusal`). Moving another
+  project's address onto it is not checked.
+- **D322. The Privacy Policy says what the code does (Chris, 2026-12-14:
+  decision card D322, "Change wording to match code").** Form responses are
+  deleted 30 days after the owner deletes their account; a pickup order's
+  email goes to Stripe; unpaid orders are hidden from the owner and deleted
+  automatically, usually within two hours. The Stripe subprocessor row
+  names visitor payments.
+
 ### First builds on Free, 2026-12-14
 
 A review of production signups found that no new Free account had finished a

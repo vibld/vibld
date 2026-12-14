@@ -405,12 +405,14 @@ export {
 export { QR_SOURCE } from './qr-source.ts';
 export {
   BOOKING_IMPORT,
+  BOOKING_LIMITS_MIGRATION,
   BOOKING_MIGRATION,
   BOOKING_NOTIFY_PATH,
   BOOKING_NOTIFY_SOURCE,
   BOOKING_PATH,
   BOOKING_SOURCE,
   asksForNativeBooking,
+  bookingLimitsPath,
   bookingMigrationPath,
   bookingNativeFiles,
   bookingNativeGuidance,

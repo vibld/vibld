@@ -10,7 +10,7 @@ import {
 import type { MediaManifestEntry, PlanUsage } from '@vibld/ai';
 import { findStockPhotos } from '@vibld/ai/stock-photos';
 import type { StockPhoto, StockPhotoKeys } from '@vibld/ai/stock-photos';
-import { DEFAULT_PROJECT_NAME, sleep } from '@vibld/core';
+import { DEFAULT_PROJECT_NAME, rateLimitAddress, sleep } from '@vibld/core';
 import type { RunRefusal } from '@vibld/core';
 
 import {
@@ -103,6 +103,7 @@ import { handleChat } from './chat-handler.ts';
 import {
   DEFAULT_PUBLISH_HOSTNAME,
   handleProjects,
+  privatePublishRefusal,
 } from './project-handlers.ts';
 import type { ProjectLinks } from './project-handlers.ts';
 import {
@@ -3045,6 +3046,20 @@ async function handlePublish(request: Request, env: Env): Promise<Response> {
   });
   if (!site.ok) return json({ error: site.error }, site.status);
 
+  // A private site whose plan lapsed, or whose Event pass ended or was
+  // refunded, stays private and online as it is, and new content waits for
+  // a plan or a pass again (D321). Checked before anything is built.
+  if (env.DB && env.PROJECT_CONTENT) {
+    const db = env.DB;
+    const refusal = await privatePublishRefusal(
+      new ProjectStore(db, env.PROJECT_CONTENT),
+      async (who) => (await planOf(db, who)).tier,
+      principal.userId,
+      site.projectId,
+    );
+    if (refusal) return json(refusal, 403);
+  }
+
   // The builder's files, or with only a `revision` an earlier checkpoint
   // read back from the project's history (D219, a rollback).
   const source = await resolvePublishSource(
@@ -4540,7 +4555,9 @@ function paymentsDeps(env: Env): PaymentsDeps {
     allowVisitor: async (address) => {
       if (!env.PAY_BURST) return true;
       try {
-        return (await env.PAY_BURST.limit({ key: `pay:${address}` })).success;
+        return (
+          await env.PAY_BURST.limit({ key: `pay:${rateLimitAddress(address)}` })
+        ).success;
       } catch (error) {
         console.error('payment rate limiter unavailable', error);
         return true;

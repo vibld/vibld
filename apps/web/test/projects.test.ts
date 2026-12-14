@@ -5,7 +5,11 @@ import { describe, it } from 'node:test';
 import { revisionFor } from '@vibld/core';
 import type { TranscriptTurn } from '@vibld/core';
 
-import { handleProjects } from '../worker/project-handlers.ts';
+import {
+  handleProjects,
+  privatePublishRefusal,
+  SITE_ACCESS_PLAN_CODE,
+} from '../worker/project-handlers.ts';
 import type { ProjectsDeps } from '../worker/project-handlers.ts';
 import { ProjectStore, resolveRunProject } from '../worker/project-store.ts';
 import { D1GenerationStore } from '../worker/generation-store.ts';
@@ -880,6 +884,33 @@ describe('what a project remembers', () => {
       access: { mode: 'password' },
     });
     assert.equal(again.status, 403);
+  });
+
+  it('refuses new publishes to a private site once the plan lapses (D321)', async () => {
+    const w = world();
+    w.tiers.set(ALICE, 'ship');
+    const made = await create(w, ALICE);
+    const url = `/api/projects/${made.id}`;
+    const store = new ProjectStore(w.db as never, w.bucket as never);
+    const tierOf = async (who: string) => w.tiers.get(who) ?? 'free';
+    const refusal = () => privatePublishRefusal(store, tierOf, ALICE, made.id);
+    // Public, on any plan: published as ever.
+    assert.equal(await refusal(), null);
+    await w.call(ALICE, 'PATCH', url, {
+      access: { mode: 'password', password: 'june wedding' },
+    });
+    // Private on a paid plan: published as ever.
+    assert.equal(await refusal(), null);
+    w.tiers.set(ALICE, 'free');
+    assert.equal((await refusal())?.code, SITE_ACCESS_PLAN_CODE);
+    // Not the caller's project: left to the publish route's own refusal.
+    assert.equal(
+      await privatePublishRefusal(store, tierOf, BOB, made.id),
+      null,
+    );
+    // Made public again, it publishes.
+    await w.call(ALICE, 'PATCH', url, { access: { mode: 'public' } });
+    assert.equal(await refusal(), null);
   });
 
   it("switches vibld's affiliate tags on its site off and on (D263)", async () => {

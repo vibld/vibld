@@ -26,7 +26,9 @@ import {
   MAX_FORM_BODY_BYTES,
   MAX_STORED_SUBMISSIONS,
   parseFormsConfig,
+  rateLimitAddress,
   readSubmission,
+  STORED_SUBMISSION_SQL,
 } from '@vibld/core';
 import type { FormRoute, FormsConfig } from '@vibld/core';
 import type { PublishD1Database } from './types.ts';
@@ -265,7 +267,7 @@ async function handleSubmit(
   if (env.FORM_SUBMIT_BURST) {
     try {
       const { success } = await env.FORM_SUBMIT_BURST.limit({
-        key: `form:${site.slug}:${ip ?? 'unknown'}`,
+        key: `form:${site.slug}:${rateLimitAddress(ip ?? 'unknown')}`,
       });
       if (!success) {
         return fail(
@@ -331,7 +333,8 @@ async function handleSubmit(
   const written = await env.DB.prepare(
     `INSERT INTO form_submissions (id, project_id, form, data, slot, created_at)
      SELECT ?1, ?2, ?3, ?4, ?5, ?6
-      WHERE (SELECT COUNT(*) FROM form_submissions WHERE project_id = ?2) < ?7
+      WHERE (SELECT COUNT(*) FROM form_submissions
+              WHERE project_id = ?2 AND ${STORED_SUBMISSION_SQL}) < ?7
         AND (?5 IS NULL OR (
               SELECT COUNT(*) FROM form_submissions
                WHERE project_id = ?2 AND form = ?3 AND slot = ?5

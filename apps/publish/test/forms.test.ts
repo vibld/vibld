@@ -3,6 +3,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { runInNewContext } from 'node:vm';
+import { MAX_STORED_SUBMISSIONS } from '@vibld/core';
 import worker, { type Env } from '../worker/index.ts';
 import {
   FORMS_LOADER_ID,
@@ -251,6 +252,55 @@ describe('forms on a published site (D281)', () => {
       env,
     );
     assert.equal(response.status, 429);
+  });
+
+  it('keys the rate limit on an IPv6 visitor’s /64 (D320)', async () => {
+    const keys: string[] = [];
+    const env = newEnv({
+      FORM_SUBMIT_BURST: {
+        limit: async ({ key }: { key: string }) => {
+          keys.push(key);
+          return { success: true };
+        },
+      },
+    });
+    await publish(env);
+    for (const ip of ['2001:db8:1:2::a', '2001:db8:1:2:ffff::b']) {
+      await worker.fetch(
+        post('/__vibld/forms/rsvp', { name: 'x' }, { 'cf-connecting-ip': ip }),
+        env,
+      );
+    }
+    assert.deepEqual(keys, [
+      'form:acme:2001:db8:1:2::/64',
+      'form:acme:2001:db8:1:2::/64',
+    ]);
+  });
+
+  it('does not count unpaid orders toward the cap on responses (D320)', async () => {
+    const env = newEnv();
+    await publish(env);
+    const fill = (count: number, status: string) =>
+      env.DB.prepare(
+        `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?1)
+         INSERT INTO form_submissions (id, project_id, form, data, status, created_at)
+         SELECT 'fill-' || ?2 || '-' || i, 'p1', 'order', '{}', ?2, 'now' FROM n`,
+      )
+        .bind(count, status)
+        .run();
+    await fill(MAX_STORED_SUBMISSIONS - 1, 'new');
+    await fill(100, 'unpaid');
+    const send = () =>
+      worker.fetch(
+        post(
+          '/__vibld/forms/rsvp',
+          { name: 'x' },
+          { accept: 'application/json', 'sec-fetch-mode': 'cors' },
+        ),
+        env,
+      );
+    assert.equal((await send()).status, 200);
+    assert.notEqual((await send()).status, 200);
   });
 });
 

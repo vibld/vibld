@@ -532,6 +532,39 @@ describe('the reservation of a stopped build', () => {
     );
   });
 
+  it('closes the hold of a repair it stops at what the review cost (D320)', async () => {
+    // The build itself has settled; its check bought a repair, whose hold
+    // is recorded on a channel of its own, metered with the review's cost.
+    const { w, b } = await wired();
+    const repair = `${RUN}:repair`;
+    const reserved = await reserveBudget(
+      b.env,
+      ALICE,
+      WORST,
+      10_000_000,
+      0,
+      NOW,
+    );
+    assert.ok(reserved.ok);
+    const channel = b.progress.getByName(repair);
+    channel.hold({
+      reservationId: reserved.layers.user.id!,
+      topup: false,
+      accountReservationId: reserved.layers.account.id!,
+      metered: true,
+    });
+    channel.callFinished('review', 1234);
+    await started(w, RUN);
+    await started(w, repair);
+
+    assert.equal((await w.run(ALICE, 'DELETE', RUN)).status, 200);
+    const own = b.ledger.getByName(ALICE).usageFor(MONTH);
+    assert.equal(own.inFlight, 0, 'the repair hold was left for the reclaim');
+    assert.equal(own.spentMicroUsd, 1234);
+    // The repair's own settle, if it ran after all, finds it taken.
+    assert.equal(channel.claimSettlement('workflow').claimed, 'taken');
+  });
+
   it('settles once however many times it is stopped', async () => {
     const { w, b } = await wired();
     await admit(b, RUN);

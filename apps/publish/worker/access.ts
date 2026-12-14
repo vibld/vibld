@@ -1,4 +1,5 @@
 import {
+  rateLimitAddress,
   sameSecret,
   SITE_ACCESS_COOKIE,
   SITE_LINK_PARAM,
@@ -138,7 +139,7 @@ async function allowed(
   const visitor = request.headers.get('cf-connecting-ip') ?? 'unknown';
   try {
     const { success } = await limiter.limit({
-      key: `site-access:${slug}:${visitor}`,
+      key: `site-access:${slug}:${rateLimitAddress(visitor)}`,
     });
     return success;
   } catch (error) {
