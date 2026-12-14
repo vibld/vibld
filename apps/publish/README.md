@@ -71,6 +71,26 @@ the response already carries is kept, not replaced. Nothing a site ships
 can set one yet: there is no `_headers` convention here, and a `_headers`
 file in a build is served as an ordinary file.
 
+## Forms (D281)
+
+`worker/forms.ts` answers `/__vibld/forms/<name>` on every published site,
+before the site's own files. A POST (a plain form, `FormData`, or JSON) is
+checked for its origin, rate-limited per site and visitor address
+(`FORM_SUBMIT_BURST`, 10 a minute), dropped silently when the `_gotcha`
+honeypot is filled, checked with Cloudflare Turnstile on hosts under
+`PUBLISH_HOSTNAME`, and stored in `form_submissions`. A sign-up sheet's
+limits come from the revision's own `vibld.forms.json` and are enforced in
+the INSERT. `GET /__vibld/forms/<name>/slots` returns what is left. On an
+invite-only site (D295) forms sit behind the same link or password gate as
+its pages.
+
+Turnstile is on when the Worker has both `FORMS_TURNSTILE_SITE_KEY` and
+`FORMS_TURNSTILE_SECRET_KEY` (synced by deploy-publish.yml from the GitHub
+secrets of the same names). Each HTML page served under the publish domain
+then gets a small loader that renders an invisible widget inside any form
+posting to `/__vibld/forms/`. An owner's own domain gets no Turnstile,
+since a widget names the hostnames it runs on.
+
 ## Taking a site down
 
 `POST /internal/unpublish` with `{userId, projectId}` (ADR-0013:
@@ -98,6 +118,18 @@ address the previous owner advertised -- worse than a dead link, and the
 shape of a takeover. So the row stays, the owner keeps the name, nobody
 else can claim it, and publishing again under that name is what puts the
 site back.
+
+## An owner moving an address to another project
+
+`POST /internal/move` with `{userId, projectId, slug}` (D238), reached
+through apps/web's `POST /api/projects/:id/site/move`. The slug stays with
+its owner and only changes project: `projectId` takes it, and if that
+project already had an address, that one goes to the project the slug came
+from, so no name is ever released. Both are then taken down (their bytes
+deleted), since each was serving the other project's site. The receiving
+project's next publish puts it up at the slug. Refused for another
+account's slug, a held site on either side, or a slug the project already
+has. Custom domains stay with their projects.
 
 ## An operator taking a site down
 
@@ -227,6 +259,28 @@ here with the slug, so a change shows at once without publishing again:
   `X-Robots-Tag: noindex`, `/robots.txt` names no sitemap (crawlers are
   still let in, or they would never see the `noindex`), and `/sitemap.xml`
   is a 404 unless the site ships its own.
+
+Every HTML page with a `<body>` gets a small "Built with vibld" link,
+fixed to the bottom corner, as the last thing in its body (D237,
+`worker/badge.ts`), 404 pages included. It is added here, not written into
+the site's code. The owner switches it off in the Ship menu, saved on the
+project (`badge_hidden`, `0058_project_badge.sql`) and read with the slug,
+so the change shows at once. The page the prerenderer asks for is served
+without it; the render gets it as it is served, like any page.
+
+An owner can make the site invite-only (D196, D295, `worker/access.ts`):
+open to anyone with its private link (the address with `?key=<key>`), or
+to anyone with its password, chosen in the Ship menu and saved on the
+project (`site_access`, `0060_site_access.sql`). The gate runs before
+anything of the site is read, its media and robots.txt included. A visitor
+with the link is redirected to the same address without the key; a visitor
+without a password gets a form that posts to `/__vibld/access`, limited to
+10 tries a minute per visitor and site (`SITE_ACCESS_ATTEMPTS`). Either
+way they keep a cookie, an HMAC of the slug keyed by the link's key or the
+password's hash, so this Worker keeps no session, and a new link or
+password turns every earlier cookie off. Everything an invite-only site
+answers is `noindex`, and `private, no-store`, so bots never get past the
+gate and nothing is rendered for them.
 
 Known crawlers and link unfurlers get pages rendered by a browser (D204,
 `worker/prerender.ts`): search engines, the AI crawlers robots.txt

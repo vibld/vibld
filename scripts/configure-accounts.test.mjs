@@ -17,6 +17,7 @@ import {
   widenedClientScopes,
   formPairs,
   missingWebhookEvents,
+  newProductBodies,
   plannedPriceMoves,
   plannedProductCopy,
   plannedRetirements,
@@ -190,7 +191,11 @@ test('a price is replaced only when its amount differs', () => {
     },
   ];
   const { missing, moves } = plannedPriceMoves(prices);
-  assert.deepEqual(missing, ['vibld_ship_monthly', 'vibld_ship_annual']);
+  assert.deepEqual(missing, [
+    'vibld_ship_monthly',
+    'vibld_ship_annual',
+    'vibld_event_pass',
+  ]);
   assert.deepEqual(
     moves.map((m) => m.key),
     ['vibld_build_monthly', 'vibld_topup'],
@@ -396,4 +401,13 @@ test('widenedClientScopes adds edit to a client that has build alone', () => {
   assert.equal(widenedClientScopes('openid build edit'), undefined);
   assert.equal(widenedClientScopes('openid profile email'), undefined);
   assert.equal(widenedClientScopes(undefined), undefined);
+});
+
+test('apply creates the Event pass with a product of its own (D297)', () => {
+  const bodies = newProductBodies('vibld_event_pass');
+  assert.equal(bodies.price.unit_amount, 4900);
+  assert.equal(bodies.price.lookup_key, 'vibld_event_pass');
+  assert.equal(bodies.price.recurring, undefined);
+  assert.equal(bodies.product.metadata.vibld_tier, 'event_pass');
+  assert.equal(newProductBodies('vibld_ship_monthly'), null);
 });

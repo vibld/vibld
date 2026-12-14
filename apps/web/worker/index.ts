@@ -3,7 +3,9 @@ import {
   availableModels,
   configuredProviders,
   createPlanClient,
+  providerForRequest,
   resolveModel,
+  supportsImageInput,
 } from '@vibld/ai';
 import type { MediaManifestEntry, PlanUsage } from '@vibld/ai';
 import { findStockPhotos } from '@vibld/ai/stock-photos';
@@ -52,7 +54,8 @@ import {
   handleAccountList,
   handleAdminList,
 } from './admin-accounts.ts';
-import { listClerkUsers } from './clerk-lookup.ts';
+import { fetchClerkUser, listClerkUsers } from './clerk-lookup.ts';
+import { remindEndingPasses, resendSender } from './event-pass.ts';
 import { UserBudget } from './budget.ts';
 import type { Reservation } from './budget.ts';
 import { GenerationWorkflow } from './generation-workflow.ts';
@@ -68,6 +71,7 @@ import {
   isProjectId,
   parseModel,
   parsePreviewRequest,
+  parsePreviewProject,
   parsePreviewRevision,
   parseProjectId,
   parseAdminTopupRequest,
@@ -85,6 +89,12 @@ import {
   type WebBotAuthEnv,
 } from './web-bot-auth.ts';
 import { handleMedia, handleMediaFile } from './media-handlers.ts';
+import {
+  checkReferenceImages,
+  handleReferenceImages,
+  parseReferenceImages,
+  sweepReferenceImages,
+} from './reference-images.ts';
 import { handleStyleGallery, readGalleryStyle } from './style-gallery.ts';
 import type { StyleGalleryEnv } from './style-gallery.ts';
 import { handleTemplateBrief } from './template-briefs.ts';
@@ -277,7 +287,11 @@ import type {
   NightTurn,
   NightWithDeletion,
 } from './billing-replay.ts';
-import { PRICE_USD_CENTS, createStripeClient } from './stripe-client.ts';
+import {
+  PRICE_USD_CENTS,
+  createStripeClient,
+  stripeConfigured,
+} from './stripe-client.ts';
 import { AUTO_RELOAD_DEFAULT_CAP_USD_CENTS } from './auto-reload.ts';
 import { autoReloadFor } from './auto-reload-run.ts';
 import { isGated, routeKeyFor } from './access-gate.ts';
@@ -320,12 +334,28 @@ import {
   removeProjectDomain,
   sweepLapsedDomains,
 } from './domain-handlers.ts';
+import { handleSiteMove } from './site-move.ts';
+import { filesWithKeys, handleProjectKeys } from './project-keys.ts';
+import {
+  handleSupabaseCallback,
+  handleSupabaseConnect,
+} from './supabase-connect.ts';
+import {
+  handlePay,
+  handlePaymentsConnect,
+  handleProjectPayments,
+} from './visitor-payments.ts';
+import type { ConnectStripe, PaymentsDeps } from './visitor-payments.ts';
+import { handleSupabaseSync } from './supabase-sync.ts';
+import { handleSiteForms, sendFormEmails } from './site-forms.ts';
 
 /** `wrangler.jsonc`'s second Cron Trigger: the custom domain plan check. */
 const DOMAIN_SWEEP_CRON = '47 9 * * *';
 // Clears assistants' editing-call records once they leave the 24-hour
 // window the daily cap counts (D201), so none is kept much past it.
 const MCP_CALL_SWEEP_CRON = '*/15 * * * *';
+// Emails owners about new responses to their sites' forms (D281).
+const FORMS_EMAIL_CRON = '* * * * *';
 
 export interface Env
   extends
@@ -585,6 +615,12 @@ export interface Env
   VIBLD_GITHUB_CLIENT_ID?: string;
   VIBLD_GITHUB_CLIENT_SECRET?: string;
   /**
+   * This deployment's Supabase OAuth app, for Connect Supabase (D193,
+   * `supabase-connect.ts`). Without both, owners paste an access token.
+   */
+  SUPABASE_OAUTH_CLIENT_ID?: string;
+  SUPABASE_OAUTH_CLIENT_SECRET?: string;
+  /**
    * A push is several GitHub API calls and a write to somebody's repository,
    * so it gets its own gate keyed on the caller, for the same reason
    * PUBLISH_BURST has one rather than riding PLAN_BURST's.
@@ -600,6 +636,20 @@ export interface Env
   /** Worker secret: the signing secret for this deployment's registered webhook endpoint. */
   STRIPE_WEBHOOK_SECRET?: string;
   /**
+   * Visitor payments (D282) are on where `STRIPE_SECRET_KEY` is set and
+   * this is "on": the platform account has to be signed up to Stripe
+   * Connect first, which is done in Stripe's Dashboard, and until it is
+   * every Connect call fails. Off, the Payments tab says payments are not
+   * set up here and every payment link answers that the site is not
+   * taking payments.
+   */
+  VIBLD_VISITOR_PAYMENTS?: string;
+  /**
+   * Visitors starting a payment, per address (D282): each one creates a
+   * Checkout Session in the owner's Stripe account.
+   */
+  PAY_BURST?: RateLimit;
+  /**
    * L44: the nightly balance check answers "not configured" for DeepSeek,
    * same as every other optional secret here, when this is unset -- see
    * provider-balance.ts. Shared with apps/marketing's own Resend key in
@@ -612,6 +662,15 @@ export interface Env
   VIBLD_ALERT_EMAIL?: string;
   /** The alert's From address. Default: alerts@notifications.vibld.com. */
   VIBLD_ALERT_FROM?: string;
+  /** The From address of form response emails (D281, `site-forms.ts`). */
+  VIBLD_FORMS_FROM?: string;
+  /** The builder's own origin, for links in emails (D281). */
+  VIBLD_APP_ORIGIN?: string;
+  /**
+   * The From address of mail to customers, such as the Event pass
+   * reminder. Default: vibld <notices@notifications.vibld.com>.
+   */
+  VIBLD_NOTICE_FROM?: string;
   /**
    * Platform admins (docs/decisions.md L4): a GitHub Actions secret,
    * comma-separated verified emails, synced to the Worker on deploy the
@@ -1386,12 +1445,24 @@ async function handlePlan(
     return refuse('request-invalid', chosenMockup.error, chosenMockup.status);
   }
 
+  // Reference screenshots (D251), by upload id. Whether the model can read
+  // them, and whether they are still stored, is checked once the model is.
+  const referenceImages = parseReferenceImages(body);
+  if (!referenceImages.ok) {
+    return refuse(
+      'request-invalid',
+      referenceImages.error,
+      referenceImages.status,
+    );
+  }
+
   // The template catalog's closest designs as art directions to choose from
   // (2026-10-09 design-quality review), on a first build that has no
   // direction of its own: no style, gallery style, standing preferences,
-  // chosen mockup or reference page.
+  // chosen mockup, reference page or reference screenshot.
   const inspiration =
     !parsed.value.baseRevision &&
+    referenceImages.value.length === 0 &&
     !style.value &&
     !galleryStyle.value &&
     Object.keys(styleDna.value).length === 0 &&
@@ -1440,6 +1511,30 @@ async function handlePlan(
     return refuse('model-not-allowed', decision.error, decision.status);
   }
   const effectiveModel = decision.model;
+
+  if (referenceImages.value.length > 0) {
+    if (!supportsImageInput(providerForRequest(env, effectiveModel))) {
+      return refuse(
+        'request-invalid',
+        'This model cannot read screenshots. Choose a Claude or GPT model, or remove the screenshots.',
+        400,
+      );
+    }
+    if (
+      !env.PROJECT_CONTENT ||
+      !(await checkReferenceImages(
+        env.PROJECT_CONTENT,
+        principal.userId,
+        referenceImages.value,
+      ))
+    ) {
+      return refuse(
+        'request-invalid',
+        'A reference screenshot is no longer stored. Attach it again.',
+        400,
+      );
+    }
+  }
 
   // Layer one: a burst gate keyed on the caller. It is per-location and
   // documented as permissive, so it stops a naive flood and nothing more --
@@ -1799,6 +1894,9 @@ async function handlePlan(
         ...(knowledge.value ? { knowledge: knowledge.value } : {}),
         ...(chosenMockup.value ? { chosenMockup: chosenMockup.value } : {}),
         ...(referenceContext ? { referenceContext } : {}),
+        ...(referenceImages.value.length > 0
+          ? { referenceImages: referenceImages.value }
+          : {}),
         ...(media ? { media } : {}),
         ...(referencePaletteSource ? { referencePaletteSource } : {}),
         ...(referencePaletteMode ? { referencePaletteMode } : {}),
@@ -2760,11 +2858,20 @@ async function handlePreview(request: Request, env: Env): Promise<Response> {
     if (!files.ok) return json({ error: files.error }, files.status);
     const revision = parsePreviewRevision(body, false);
     if (!revision.ok) return json({ error: revision.error }, revision.status);
+    const project = parsePreviewProject(body);
+    if (!project.ok) return json({ error: project.error }, project.status);
     return json(
       await startPreview(
         env,
         principal.userId,
-        files.value,
+        // The project's keys as the sandbox's `.env.local` (D193).
+        await filesWithKeys(
+          env,
+          principal.userId,
+          project.value,
+          files.value,
+          new URL(request.url).origin,
+        ),
         undefined,
         revision.value ?? undefined,
         await freePreviewFor(env, principal.userId),
@@ -2788,10 +2895,18 @@ async function handlePreview(request: Request, env: Env): Promise<Response> {
     if (!files.ok) return json({ error: files.error }, files.status);
     const revision = parsePreviewRevision(body, true);
     if (!revision.ok) return json({ error: revision.error }, revision.status);
+    const project = parsePreviewProject(body);
+    if (!project.ok) return json({ error: project.error }, project.status);
     const result = await updatePreview(
       env,
       principal.userId,
-      files.value,
+      await filesWithKeys(
+        env,
+        principal.userId,
+        project.value,
+        files.value,
+        new URL(request.url).origin,
+      ),
       revision.value as string,
     );
     return result.ok ? json(result.update) : json({ error: result.error }, 502);
@@ -2934,7 +3049,17 @@ async function handlePublish(request: Request, env: Env): Promise<Response> {
     (value) => parsePreviewRequest(value),
   );
   if (!source.ok) return json({ error: source.error }, source.status);
-  const parsed = { value: source.files };
+  // Built with the project's keys as `.env.local` (D193), so the site's
+  // code has them; the keys file is not part of what the build returns.
+  const parsed = {
+    value: await filesWithKeys(
+      env,
+      principal.userId,
+      site.projectId,
+      source.files,
+      new URL(request.url).origin,
+    ),
+  };
 
   // Asked again while the workspace is busy, on the same budget the
   // repair's rebuild uses (internal PR 196 review). A verification build returns as
@@ -2964,7 +3089,20 @@ async function handlePublish(request: Request, env: Env): Promise<Response> {
       503,
     );
   }
-  if (!built.ok) return json({ error: built.error }, 422);
+  // A build still holding the lock after the wait above is named, so the
+  // builder can tell it from files that do not build (D239). Often it is an
+  // earlier publish of this same project whose reply the browser lost, and
+  // the builder then watches the history for it rather than saying the
+  // publish failed.
+  if (!built.ok) {
+    return json(
+      {
+        error: built.error,
+        ...(built.reason === 'busy' ? { reason: 'already-running' } : {}),
+      },
+      422,
+    );
+  }
 
   // One site per project. The publish service keys a site's slug on this id
   // (`published_projects.project_id`, UNIQUE), so publishing one project can
@@ -3455,7 +3593,36 @@ export default {
     env: Env,
     ctx: ExecutionContext,
   ): Promise<void> {
+    if (event?.cron === FORMS_EMAIL_CRON) {
+      ctx.waitUntil(
+        sendFormEmails(env).then(
+          (result) => {
+            if (result.sent + result.failed > 0) {
+              console.log(JSON.stringify({ event: 'form_emails', ...result }));
+            }
+          },
+          (error: unknown) => console.error('form emails failed', error),
+        ),
+      );
+      return;
+    }
     if (event?.cron === MCP_CALL_SWEEP_CRON) {
+      // Reference screenshots no build used, a day after upload (D251).
+      if (env.PROJECT_CONTENT) {
+        ctx.waitUntil(
+          sweepReferenceImages(env.PROJECT_CONTENT).then(
+            (deleted) => {
+              if (deleted > 0) {
+                console.log(
+                  JSON.stringify({ event: 'reference_images.swept', deleted }),
+                );
+              }
+            },
+            (error: unknown) =>
+              console.error('reference screenshot sweep failed', error),
+          ),
+        );
+      }
       if (!env.DB) return;
       const before = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
       ctx.waitUntil(
@@ -3484,6 +3651,23 @@ export default {
             console.error('custom domain plan check failed', error),
         ),
       );
+      // Event pass reminders (D297), 30 and 7 days before a pass ends.
+      if (env.DB) {
+        ctx.waitUntil(
+          remindEndingPasses(env.DB, {
+            emailOf: async (userId) =>
+              (await fetchClerkUser(env, userId))?.email ?? null,
+            send: resendSender(env),
+          }).then(
+            (result) =>
+              console.log(
+                JSON.stringify({ event: 'event_passes.reminded', ...result }),
+              ),
+            (error: unknown) =>
+              console.error('Event pass reminders failed', error),
+          ),
+        );
+      }
       return;
     }
     /*
@@ -4149,6 +4333,112 @@ function mcpDeps(
   };
 }
 
+/**
+ * Stripe Connect as visitor payments use it (D282, D287): owner-controlled
+ * accounts, onboarded by Stripe, charged directly with vibld's fee on top.
+ */
+function connectStripe(env: Env): ConnectStripe | null {
+  if (!stripeConfigured(env) || env.VIBLD_VISITOR_PAYMENTS !== 'on') {
+    return null;
+  }
+  const stripe = createStripeClient(env);
+  return {
+    createAccount: async (userId) => {
+      // What was once "Standard" (D287), in the controller properties
+      // Stripe now describes accounts by: the owner gets Stripe's full
+      // dashboard and Stripe's own pricing, Stripe collects its fees from
+      // them and holds any negative balance, and Stripe's onboarding asks
+      // for everything about the business.
+      const account = await stripe.accounts.create({
+        controller: {
+          stripe_dashboard: { type: 'full' },
+          fees: { payer: 'account' },
+          losses: { payments: 'stripe' },
+          requirement_collection: 'stripe',
+        },
+        metadata: { vibld_user_id: userId },
+      });
+      return account.id;
+    },
+    readAccount: async (accountId) => {
+      try {
+        const account = await stripe.accounts.retrieve(accountId);
+        return {
+          chargesEnabled: account.charges_enabled === true,
+          detailsSubmitted: account.details_submitted === true,
+        };
+      } catch (error) {
+        // What Stripe answers once the owner has disconnected vibld from
+        // their account: vibld no longer has access to it.
+        const code = (error as { code?: string; type?: string }) ?? {};
+        if (
+          code.type === 'StripePermissionError' ||
+          code.code === 'account_invalid'
+        ) {
+          return 'gone';
+        }
+        throw error;
+      }
+    },
+    onboardingLink: async (accountId, urls) => {
+      const link = await stripe.accountLinks.create({
+        account: accountId,
+        type: 'account_onboarding',
+        return_url: urls.returnUrl,
+        refresh_url: urls.refreshUrl,
+      });
+      return link.url;
+    },
+    createCheckout: async (accountId, checkout) => {
+      const session = await stripe.checkout.sessions.create(
+        {
+          mode: 'payment',
+          line_items: [
+            {
+              quantity: 1,
+              price_data: {
+                currency: 'usd',
+                unit_amount: checkout.amountCents,
+                product_data: { name: checkout.label },
+              },
+            },
+          ],
+          payment_intent_data: {
+            ...(checkout.feeCents > 0
+              ? { application_fee_amount: checkout.feeCents }
+              : {}),
+            metadata: checkout.metadata,
+          },
+          metadata: checkout.metadata,
+          success_url: checkout.successUrl,
+          cancel_url: checkout.cancelUrl,
+        },
+        { stripeAccount: accountId },
+      );
+      if (!session.url) throw new Error('Checkout returned no URL.');
+      return session.url;
+    },
+  };
+}
+
+function paymentsDeps(env: Env): PaymentsDeps {
+  return {
+    resolvePrincipal: (req) => resolvePrincipal(req, env),
+    stripe: connectStripe(env),
+    paidPlan: async (userId) =>
+      env.DB ? (await planOf(env.DB, userId)).tier !== 'free' : false,
+    allowVisitor: async (address) => {
+      if (!env.PAY_BURST) return true;
+      try {
+        return (await env.PAY_BURST.limit({ key: `pay:${address}` })).success;
+      } catch (error) {
+        console.error('payment rate limiter unavailable', error);
+        return true;
+      }
+    },
+  };
+}
+
 async function route(
   incoming: Request,
   env: Env,
@@ -4400,6 +4690,12 @@ async function route(
       resolvePrincipal(req, env),
     );
   }
+  // Screenshots attached to one build (D251).
+  if (pathname === '/api/reference-images') {
+    return handleReferenceImages(request, env, (req) =>
+      resolvePrincipal(req, env),
+    );
+  }
   if (pathname === '/api/media/file') {
     return handleMediaFile(request, env, (req) => resolvePrincipal(req, env));
   }
@@ -4512,6 +4808,53 @@ async function route(
   if (pathname === '/api/projects/:id/publishes') {
     return handleProjects(request, env, projectDeps);
   }
+  if (pathname === '/api/projects/:id/site/move') {
+    return handleSiteMove(request, env, {
+      resolvePrincipal: (req) => resolvePrincipal(req, env),
+    });
+  }
+  if (pathname === '/api/projects/:id/keys') {
+    return handleProjectKeys(request, env, {
+      resolvePrincipal: (req) => resolvePrincipal(req, env),
+    });
+  }
+  if (
+    pathname === '/api/projects/:id/forms' ||
+    pathname === '/api/projects/:id/forms/export'
+  ) {
+    return handleSiteForms(request, env, {
+      resolvePrincipal: (req) => resolvePrincipal(req, env),
+    });
+  }
+  if (
+    pathname === '/api/projects/:id/supabase/connect' ||
+    pathname === '/api/projects/:id/supabase/projects'
+  ) {
+    return handleSupabaseConnect(request, env, {
+      resolvePrincipal: (req) => resolvePrincipal(req, env),
+    });
+  }
+  // No session here: Supabase returns through a top-level navigation. It
+  // does no work and holds no authority (`handleSupabaseCallback`).
+  if (pathname === '/api/supabase/callback') {
+    return handleSupabaseCallback(request, env);
+  }
+  if (pathname === '/api/projects/:id/supabase/sync') {
+    if (!env.DB || !env.PROJECT_CONTENT) {
+      return json(
+        { error: 'Projects are not configured for this deployment.' },
+        503,
+      );
+    }
+    const store = new ProjectStore(env.DB, env.PROJECT_CONTENT);
+    return handleSupabaseSync(request, env, {
+      resolvePrincipal: (req) => resolvePrincipal(req, env),
+      projectFiles: async (userId, projectId) => {
+        if (!(await store.find(userId, projectId))) return null;
+        return (await store.accepted(projectId))?.files ?? 'none';
+      },
+    });
+  }
   if (pathname === '/api/projects/:id/domain') {
     return handleProjectDomain(request, env, {
       resolvePrincipal: (req) => resolvePrincipal(req, env),
@@ -4605,6 +4948,22 @@ async function route(
 
   if (pathname === '/api/stripe/webhook') {
     return handleStripeWebhook(request, env);
+  }
+
+  // Visitor payments on published sites (D282, `visitor-payments.ts`).
+  if (pathname === '/api/projects/:id/payments') {
+    return handleProjectPayments(request, env, paymentsDeps(env));
+  }
+  if (pathname === '/api/payments/connect') {
+    return handlePaymentsConnect(request, env, paymentsDeps(env));
+  }
+  if (pathname === '/api/pay/:id') {
+    return handlePay(
+      request,
+      env,
+      paymentsDeps(env),
+      request.headers.get('CF-Connecting-IP') ?? 'unknown',
+    );
   }
 
   if (pathname === '/api/github/connect') {

@@ -167,6 +167,8 @@ export async function startSandboxPreview(
   getToken: () => Promise<string | null> = getClerkToken,
   /** Which checkpoint these files are, so the sandbox can say (D74). */
   revision?: string,
+  /** Whose files these are, so the sandbox has its keys (D193). */
+  projectId: string | null = null,
 ): Promise<PreviewStatus> {
   const response = await fetchImpl('/api/preview', {
     method: 'POST',
@@ -174,9 +176,11 @@ export async function startSandboxPreview(
       'content-type': 'application/json',
       ...(await authHeaders(getToken)),
     },
-    body: JSON.stringify(
-      revision === undefined ? { files } : { files, revision },
-    ),
+    body: JSON.stringify({
+      files,
+      ...(revision === undefined ? {} : { revision }),
+      ...(projectId === null ? {} : { projectId }),
+    }),
   });
   if (!response.ok) throw new Error(await errorMessage(response));
   const unreadable: PreviewStatus = {
@@ -232,6 +236,8 @@ export async function updateSandboxPreview(
   revision: string,
   fetchImpl: typeof fetch = globalThis.fetch.bind(globalThis),
   getToken: () => Promise<string | null> = getClerkToken,
+  /** Whose files these are, so the sandbox has its keys (D193). */
+  projectId: string | null = null,
 ): Promise<PreviewUpdate> {
   const response = await fetchImpl('/api/preview', {
     method: 'PATCH',
@@ -239,7 +245,11 @@ export async function updateSandboxPreview(
       'content-type': 'application/json',
       ...(await authHeaders(getToken)),
     },
-    body: JSON.stringify({ files, revision }),
+    body: JSON.stringify({
+      files,
+      revision,
+      ...(projectId === null ? {} : { projectId }),
+    }),
   });
   if (!response.ok) throw new Error(await errorMessage(response));
   const update = parseUpdate(await response.json().catch(() => null));

@@ -89,9 +89,11 @@ export const STACK_PACKAGES: readonly StackPackage[] = [
  * Packages a project adds only for a component that needs one, named here so
  * the version is in one place too: shadcn/ui's Command (and so its combobox)
  * is built on cmdk rather than on Radix, and the 3D scenes (`scenes.ts`,
- * D205) on three, whose types are a package of their own.
+ * D205) on three, whose types are a package of their own. Native booking
+ * (`booking-native.ts`, D300) reads the owner's Supabase with supabase-js.
  */
 export const OPTIONAL_PACKAGES = {
+  '@supabase/supabase-js': '^2.118.0',
   cmdk: '^1.1.1',
   three: '^0.186.0',
   '@types/three': '^0.186.0',

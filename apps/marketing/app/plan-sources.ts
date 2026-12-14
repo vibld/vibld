@@ -1,6 +1,7 @@
 import { findModel } from '@vibld/ai/model-catalogue';
 
 import entitlement from '../../web/worker/entitlement.ts?raw';
+import eventPass from '../../web/worker/event-pass.ts?raw';
 import modelAccess from '../../web/worker/model-access.ts?raw';
 import signupCredit from '../../web/worker/signup-credit.ts?raw';
 import stripeClient from '../../web/worker/stripe-client.ts?raw';
@@ -17,6 +18,7 @@ export const PLANS = readPlans({
   signupCredit,
   stripeClient,
   modelAccess,
+  eventPass,
 });
 
 /**

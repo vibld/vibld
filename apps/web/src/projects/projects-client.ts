@@ -1,4 +1,10 @@
-import type { ProjectSnapshot, TranscriptTurn } from '@vibld/core';
+import { isSubmissionStatus } from '@vibld/core';
+import type {
+  ProjectFile,
+  ProjectSnapshot,
+  SubmissionStatus,
+  TranscriptTurn,
+} from '@vibld/core';
 import type { StyleDna } from '@vibld/ai/style-dna';
 import type { StyleColorEdits } from '@vibld/ai/style-gallery';
 import type { StylePresetId } from '@vibld/ai/style-presets';
@@ -66,6 +72,37 @@ export interface ProjectSummary {
    * Absent from an older Worker, which reads as nothing set.
    */
   seo?: ProjectSeo;
+  /**
+   * Whether its published site shows the "Built with vibld" badge (D237).
+   * Absent from an older Worker, which reads as on.
+   */
+  badge?: boolean;
+  /**
+   * Whether its published site's registry links carry vibld's affiliate
+   * tags (D292, D263). Absent from an older Worker, which reads as on.
+   */
+  affiliate?: boolean;
+  /**
+   * Who may open its published site (D295). Absent from an older Worker,
+   * which reads as anyone.
+   */
+  access?: ProjectAccess;
+  /**
+   * The Event pass in force (D297), or null. Absent from an older Worker,
+   * which reads as none.
+   */
+  eventPass?: { endsAt: string } | null;
+}
+
+/** Who may open a published site (D196, D295). */
+export interface ProjectAccess {
+  mode: 'public' | 'link' | 'password';
+  /** Whether a password is set; the password itself is never sent back. */
+  passwordSet: boolean;
+  /** The private link's key, or null for none made yet. */
+  linkKey: string | null;
+  /** The private link, once the site has an address and a key. */
+  link: string | null;
 }
 
 /** Null is "not set": the site's own title, description and image stand. */
@@ -133,6 +170,13 @@ export interface ProjectPatch {
   settings?: Partial<ProjectSettings>;
   transcript?: TranscriptTurn[];
   seo?: Partial<ProjectSeo>;
+  badge?: boolean;
+  affiliate?: boolean;
+  access?: {
+    mode?: ProjectAccess['mode'];
+    password?: string;
+    newLink?: true;
+  };
 }
 
 export type ProjectFailure =
@@ -361,6 +405,370 @@ export async function saveProject(
   );
 }
 
+/**
+ * Move one of the caller's site addresses onto this project (D238). The
+ * answer is this project's site at that address, down until it is
+ * published.
+ */
+export async function moveSiteAddress(
+  id: string,
+  slug: string,
+  deps: ClientDeps = {},
+): Promise<ProjectResult<ProjectSite>> {
+  const result = await call(
+    `/api/projects/${encodeURIComponent(id)}/site/move`,
+    { method: 'POST', body: { slug } },
+    deps,
+  );
+  if (!result.ok) return result;
+  const site = (result.value as { site?: ProjectSite }).site;
+  return site && typeof site.slug === 'string' && typeof site.url === 'string'
+    ? { ok: true, value: site }
+    : MALFORMED;
+}
+
+/** One of a project's keys (D193): never its value. */
+export interface ProjectKeyView {
+  name: string;
+  last4: string;
+  updatedAt: string;
+}
+
+function isKeyView(value: unknown): value is ProjectKeyView {
+  const key = value as ProjectKeyView | null;
+  return (
+    typeof key === 'object' &&
+    key !== null &&
+    typeof key.name === 'string' &&
+    typeof key.last4 === 'string' &&
+    typeof key.updatedAt === 'string'
+  );
+}
+
+/**
+ * A project's keys, whether this deployment can store any, and whether it
+ * offers Connect Supabase.
+ */
+export async function fetchProjectKeys(
+  id: string,
+  deps: ClientDeps = {},
+): Promise<
+  ProjectResult<{
+    available: boolean;
+    keys: ProjectKeyView[];
+    supabaseConnect: boolean;
+  }>
+> {
+  const result = await call(
+    `/api/projects/${encodeURIComponent(id)}/keys`,
+    {},
+    deps,
+  );
+  if (!result.ok) return result;
+  const body = result.value as {
+    available?: unknown;
+    keys?: unknown;
+    supabaseConnect?: unknown;
+  };
+  return Array.isArray(body.keys)
+    ? {
+        ok: true,
+        value: {
+          available: body.available !== false,
+          keys: body.keys.filter(isKeyView),
+          supabaseConnect: body.supabaseConnect === true,
+        },
+      }
+    : MALFORMED;
+}
+
+/** Set or replace one key. The value goes to vibld and nowhere else. */
+export async function saveProjectKey(
+  id: string,
+  name: string,
+  value: string,
+  deps: ClientDeps = {},
+): Promise<ProjectResult<ProjectKeyView>> {
+  const result = await call(
+    `/api/projects/${encodeURIComponent(id)}/keys`,
+    { method: 'POST', body: { name, value } },
+    deps,
+  );
+  if (!result.ok) return result;
+  const key = (result.value as { key?: unknown }).key;
+  return isKeyView(key) ? { ok: true, value: key } : MALFORMED;
+}
+
+export async function removeProjectKey(
+  id: string,
+  name: string,
+  deps: ClientDeps = {},
+): Promise<ProjectResult<true>> {
+  const result = await call(
+    `/api/projects/${encodeURIComponent(id)}/keys?name=${encodeURIComponent(name)}`,
+    { method: 'DELETE' },
+    deps,
+  );
+  return result.ok ? { ok: true, value: true } : result;
+}
+
+/** One of a project's visitor payments (D282). */
+export interface PaymentItemView {
+  /** The browser key the code reads its link as, `VITE_PAY_NAME`. */
+  name: string;
+  label: string;
+  /** Null: the visitor chooses. */
+  amountCents: number | null;
+  url: string;
+}
+
+/** The owner's Stripe account, as last read from Stripe (D287). */
+export interface PaymentAccountView {
+  connected: boolean;
+  chargesEnabled: boolean;
+  detailsSubmitted: boolean;
+}
+
+export interface ProjectPaymentsView {
+  /** False where this deployment does not take payments yet. */
+  available: boolean;
+  account: PaymentAccountView;
+  /** vibld's fee on each payment, in percent, for this owner's plan (D286). */
+  feePercent: number;
+  items: PaymentItemView[];
+}
+
+function isPaymentItem(value: unknown): value is PaymentItemView {
+  const item = value as PaymentItemView | null;
+  return (
+    typeof item === 'object' &&
+    item !== null &&
+    typeof item.name === 'string' &&
+    typeof item.label === 'string' &&
+    (item.amountCents === null || typeof item.amountCents === 'number') &&
+    typeof item.url === 'string'
+  );
+}
+
+/** A project's payments and the owner's Stripe account. */
+export async function fetchProjectPayments(
+  id: string,
+  deps: ClientDeps = {},
+): Promise<ProjectResult<ProjectPaymentsView>> {
+  const result = await call(
+    `/api/projects/${encodeURIComponent(id)}/payments`,
+    {},
+    deps,
+  );
+  if (!result.ok) return result;
+  const body = result.value as Partial<ProjectPaymentsView> | null;
+  const account = body?.account;
+  return body &&
+    Array.isArray(body.items) &&
+    typeof account === 'object' &&
+    account !== null &&
+    typeof body.feePercent === 'number'
+    ? {
+        ok: true,
+        value: {
+          available: body.available === true,
+          account: {
+            connected: account.connected === true,
+            chargesEnabled: account.chargesEnabled === true,
+            detailsSubmitted: account.detailsSubmitted === true,
+          },
+          feePercent: body.feePercent,
+          items: body.items.filter(isPaymentItem),
+        },
+      }
+    : MALFORMED;
+}
+
+/** Set or replace one payment. Its link stays the same through a change. */
+export async function saveProjectPayment(
+  id: string,
+  payment: { name: string; label: string; amountCents: number | null },
+  deps: ClientDeps = {},
+): Promise<ProjectResult<PaymentItemView>> {
+  const result = await call(
+    `/api/projects/${encodeURIComponent(id)}/payments`,
+    { method: 'POST', body: payment },
+    deps,
+  );
+  if (!result.ok) return result;
+  const item = (result.value as { item?: unknown }).item;
+  return isPaymentItem(item) ? { ok: true, value: item } : MALFORMED;
+}
+
+export async function removeProjectPayment(
+  id: string,
+  name: string,
+  deps: ClientDeps = {},
+): Promise<ProjectResult<true>> {
+  const result = await call(
+    `/api/projects/${encodeURIComponent(id)}/payments?name=${encodeURIComponent(name)}`,
+    { method: 'DELETE' },
+    deps,
+  );
+  return result.ok ? { ok: true, value: true } : result;
+}
+
+/** Where to go to connect a Stripe account, or finish connecting it. */
+export async function connectPayments(
+  projectId: string,
+  deps: ClientDeps = {},
+): Promise<ProjectResult<string>> {
+  const result = await call(
+    '/api/payments/connect',
+    { method: 'POST', body: { projectId } },
+    deps,
+  );
+  if (!result.ok) return result;
+  const url = (result.value as { url?: unknown }).url;
+  return typeof url === 'string' && url.startsWith('https://')
+    ? { ok: true, value: url }
+    : MALFORMED;
+}
+
+/** What bringing the owner's Supabase project up to date did (D232). */
+export interface SupabaseSyncView {
+  ok: boolean;
+  secrets: number;
+  migrations: string[];
+  unprotectedTables: string[];
+  functions: string[];
+  error?: string;
+}
+
+function isSyncView(value: unknown): value is SupabaseSyncView {
+  const sync = value as SupabaseSyncView | null;
+  return (
+    typeof sync === 'object' &&
+    sync !== null &&
+    typeof sync.ok === 'boolean' &&
+    typeof sync.secrets === 'number' &&
+    Array.isArray(sync.migrations) &&
+    Array.isArray(sync.unprotectedTables) &&
+    Array.isArray(sync.functions)
+  );
+}
+
+/**
+ * Sets the project's secrets, runs its migrations and deploys its functions
+ * in the owner's Supabase project. A step Supabase refused comes back as a
+ * failure with its reason.
+ */
+export async function syncSupabase(
+  id: string,
+  deps: ClientDeps = {},
+): Promise<ProjectResult<SupabaseSyncView>> {
+  const result = await call(
+    `/api/projects/${encodeURIComponent(id)}/supabase/sync`,
+    { method: 'POST', body: {} },
+    deps,
+  );
+  if (!result.ok) return result;
+  return isSyncView(result.value)
+    ? { ok: true, value: result.value }
+    : MALFORMED;
+}
+
+/** One of the owner's Supabase projects, for the picker (D193). */
+export interface SupabaseProjectView {
+  ref: string;
+  name: string;
+  region: string;
+}
+
+function projectsOf(value: unknown): SupabaseProjectView[] | null {
+  const projects = (value as { projects?: unknown }).projects;
+  if (!Array.isArray(projects)) return null;
+  return projects.filter(
+    (project): project is SupabaseProjectView =>
+      typeof project === 'object' &&
+      project !== null &&
+      typeof project.ref === 'string' &&
+      typeof project.name === 'string' &&
+      typeof project.region === 'string',
+  );
+}
+
+/** Where to send the browser to sign in to Supabase, and its `state`. */
+export async function startSupabaseConnect(
+  id: string,
+  deps: ClientDeps = {},
+): Promise<ProjectResult<{ url: string; state: string }>> {
+  const result = await call(
+    `/api/projects/${encodeURIComponent(id)}/supabase/connect`,
+    {},
+    deps,
+  );
+  if (!result.ok) return result;
+  const { url, state } = result.value as { url?: unknown; state?: unknown };
+  return typeof url === 'string' &&
+    url.startsWith('https://') &&
+    typeof state === 'string'
+    ? { ok: true, value: { url, state } }
+    : MALFORMED;
+}
+
+/** Finishes Connect Supabase, and answers the owner's projects. */
+export async function finishSupabaseConnect(
+  id: string,
+  code: string,
+  state: string,
+  deps: ClientDeps = {},
+): Promise<
+  ProjectResult<{ key: ProjectKeyView; projects: SupabaseProjectView[] }>
+> {
+  const result = await call(
+    `/api/projects/${encodeURIComponent(id)}/supabase/connect`,
+    { method: 'POST', body: { code, state } },
+    deps,
+  );
+  if (!result.ok) return result;
+  const key = (result.value as { key?: unknown }).key;
+  const projects = projectsOf(result.value);
+  return isKeyView(key) && projects
+    ? { ok: true, value: { key, projects } }
+    : MALFORMED;
+}
+
+export async function listSupabaseProjects(
+  id: string,
+  deps: ClientDeps = {},
+): Promise<ProjectResult<SupabaseProjectView[]>> {
+  const result = await call(
+    `/api/projects/${encodeURIComponent(id)}/supabase/projects`,
+    {},
+    deps,
+  );
+  if (!result.ok) return result;
+  const projects = projectsOf(result.value);
+  return projects ? { ok: true, value: projects } : MALFORMED;
+}
+
+/**
+ * Uses one of the owner's Supabase projects: sets VITE_SUPABASE_URL and
+ * VITE_SUPABASE_ANON_KEY, and answers both keys.
+ */
+export async function chooseSupabaseProject(
+  id: string,
+  ref: string,
+  deps: ClientDeps = {},
+): Promise<ProjectResult<ProjectKeyView[]>> {
+  const result = await call(
+    `/api/projects/${encodeURIComponent(id)}/supabase/projects`,
+    { method: 'POST', body: { ref } },
+    deps,
+  );
+  if (!result.ok) return result;
+  const keys = (result.value as { keys?: unknown }).keys;
+  return Array.isArray(keys) && keys.every(isKeyView)
+    ? { ok: true, value: keys }
+    : MALFORMED;
+}
+
 export async function deleteProject(
   id: string,
   deps: ClientDeps = {},
@@ -499,4 +907,213 @@ export async function restoreCheckpoint(
   return code && typeof code.revision === 'string' && Array.isArray(code.files)
     ? { ok: true, value: code }
     : MALFORMED;
+}
+
+/** Files to write into a project, and paths to delete, against `base`. */
+export interface FileEdit {
+  /** The accepted revision the files were edited from. */
+  base: string;
+  /** Each replaces the file at its path, or is added. */
+  files?: ProjectFile[];
+  delete?: string[];
+}
+
+/**
+ * Write files into the project without a model run (`PUT
+ * /api/projects/:id/files`, D190): the Worker makes the result an `edit`
+ * checkpoint and spends no credit. Refused while a build runs and on an
+ * archived project, and `changed` when `base` is no longer the accepted
+ * revision. Answers with the code now accepted, which the builder holds
+ * as it holds a restored checkpoint.
+ *
+ * Edit text in the preview (D209) writes through this, and the content
+ * editor (D218) is meant to as well.
+ */
+export async function editProjectFiles(
+  id: string,
+  edit: FileEdit,
+  deps: ClientDeps = {},
+): Promise<ProjectResult<ProjectSnapshot>> {
+  const result = await call(
+    `/api/projects/${encodeURIComponent(id)}/files`,
+    {
+      method: 'PUT',
+      body: {
+        base: edit.base,
+        ...(edit.files ? { files: edit.files } : {}),
+        ...(edit.delete ? { delete: edit.delete } : {}),
+      },
+    },
+    deps,
+  );
+  if (!result.ok) return result;
+  const code = (result.value as { snapshot?: ProjectSnapshot }).snapshot;
+  return code && typeof code.revision === 'string' && Array.isArray(code.files)
+    ? { ok: true, value: code }
+    : MALFORMED;
+}
+
+/** One response to a form on the project's published site (D281). */
+export interface FormSubmissionView {
+  id: string;
+  form: string;
+  createdAt: string;
+  slot: string | null;
+  /** Where the owner has got with a quote request (D304). */
+  status: SubmissionStatus;
+  data: Record<string, string | string[]>;
+}
+
+/** A form, by how many responses it has and when the latest came. */
+export interface FormSummaryView {
+  name: string;
+  count: number;
+  lastAt: string;
+}
+
+export interface FormsInboxView {
+  email: boolean;
+  forms: FormSummaryView[];
+  submissions: FormSubmissionView[];
+  next: string | null;
+}
+
+function isSubmissionView(value: unknown): value is FormSubmissionView {
+  const row = value as FormSubmissionView | null;
+  return (
+    typeof row === 'object' &&
+    row !== null &&
+    typeof row.id === 'string' &&
+    typeof row.form === 'string' &&
+    typeof row.createdAt === 'string' &&
+    typeof row.data === 'object' &&
+    row.data !== null
+  );
+}
+
+/** One page of the site's form responses, newest first. */
+export async function fetchFormsInbox(
+  id: string,
+  options: {
+    form?: string | null;
+    status?: SubmissionStatus | null;
+    before?: string | null;
+  } = {},
+  deps: ClientDeps = {},
+): Promise<ProjectResult<FormsInboxView>> {
+  const query = new URLSearchParams();
+  if (options.form) query.set('form', options.form);
+  if (options.status) query.set('status', options.status);
+  if (options.before) query.set('before', options.before);
+  const search = query.size > 0 ? `?${query}` : '';
+  const result = await call(
+    `/api/projects/${encodeURIComponent(id)}/forms${search}`,
+    {},
+    deps,
+  );
+  if (!result.ok) return result;
+  const body = result.value as Record<string, unknown>;
+  if (!Array.isArray(body.submissions) || !Array.isArray(body.forms)) {
+    return MALFORMED;
+  }
+  return {
+    ok: true,
+    value: {
+      email: body.email !== false,
+      forms: (body.forms as FormSummaryView[]).filter(
+        (form) => typeof form?.name === 'string',
+      ),
+      submissions: body.submissions.filter(isSubmissionView).map((row) => ({
+        ...row,
+        status: isSubmissionStatus(row.status) ? row.status : 'new',
+      })),
+      next: typeof body.next === 'string' ? body.next : null,
+    },
+  };
+}
+
+/** Switch the email about new responses on or off. */
+export async function saveFormEmail(
+  id: string,
+  email: boolean,
+  deps: ClientDeps = {},
+): Promise<ProjectResult<boolean>> {
+  const result = await call(
+    `/api/projects/${encodeURIComponent(id)}/forms`,
+    { method: 'PATCH', body: { email } },
+    deps,
+  );
+  if (!result.ok) return result;
+  const saved = (result.value as { email?: unknown }).email;
+  return typeof saved === 'boolean' ? { ok: true, value: saved } : MALFORMED;
+}
+
+/** Mark a quote request new, quoted, won or lost (D304). */
+export async function saveFormStatus(
+  id: string,
+  responseId: string,
+  status: SubmissionStatus,
+  deps: ClientDeps = {},
+): Promise<ProjectResult<SubmissionStatus>> {
+  const result = await call(
+    `/api/projects/${encodeURIComponent(id)}/forms`,
+    { method: 'PATCH', body: { id: responseId, status } },
+    deps,
+  );
+  if (!result.ok) return result;
+  const saved = (result.value as { status?: unknown }).status;
+  return isSubmissionStatus(saved) ? { ok: true, value: saved } : MALFORMED;
+}
+
+/** Remove one response, or every response to one form. */
+export async function removeFormResponses(
+  id: string,
+  target: { id: string } | { form: string },
+  deps: ClientDeps = {},
+): Promise<ProjectResult<true>> {
+  const query =
+    'id' in target
+      ? `id=${encodeURIComponent(target.id)}`
+      : `form=${encodeURIComponent(target.form)}`;
+  const result = await call(
+    `/api/projects/${encodeURIComponent(id)}/forms?${query}`,
+    { method: 'DELETE' },
+    deps,
+  );
+  return result.ok ? { ok: true, value: true } : result;
+}
+
+/** Every response as a file to save: CSV, or JSON. */
+export async function exportFormResponses(
+  id: string,
+  format: 'csv' | 'json',
+  form: string | null,
+  deps: ClientDeps = {},
+): Promise<ProjectResult<{ blob: Blob; filename: string }>> {
+  const fetchImpl = deps.fetchImpl ?? globalThis.fetch.bind(globalThis);
+  const token = await (deps.getToken ?? getClerkToken)();
+  const query = new URLSearchParams({ format });
+  if (form) query.set('form', form);
+  let response: Response;
+  try {
+    response = await fetchImpl(
+      `/api/projects/${encodeURIComponent(id)}/forms/export?${query}`,
+      { headers: token ? { Authorization: `Bearer ${token}` } : {} },
+    );
+  } catch {
+    return { ok: false, failure: { kind: 'unavailable', message: GENERIC } };
+  }
+  if (!response.ok) {
+    return {
+      ok: false,
+      failure: {
+        kind: 'unavailable',
+        message: 'The export could not be made.',
+      },
+    };
+  }
+  const disposition = response.headers.get('content-disposition') ?? '';
+  const filename =
+    /filename="([^"]+)"/.exec(disposition)?.[1] ?? `responses.${format}`;
+  return { ok: true, value: { blob: await response.blob(), filename } };
 }

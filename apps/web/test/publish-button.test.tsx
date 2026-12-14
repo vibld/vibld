@@ -534,6 +534,22 @@ describe('taking a published site down', () => {
     });
   }
 
+  it('tells the menu around it the address it published to, once', async () => {
+    // The Ship menu builds the private link on it (D295).
+    serving(publishReply);
+    const told: string[] = [];
+    const view = await mount(
+      <PublishButton
+        snapshot={snapshot('r1')}
+        onPublished={(url) => told.push(url)}
+      />,
+    );
+    await view.type('my-site');
+    await view.click();
+    assert.deepEqual(told, ['https://my-site.example']);
+    view.unmount();
+  });
+
   it('offers nothing to take down before anything is published', async () => {
     serving(() => reply({}));
     const view = await mount(<PublishButton snapshot={snapshot('r1')} />);
@@ -1098,6 +1114,112 @@ describe('putting an earlier publish back (D219)', () => {
     const sent = all.find((call) => call.url === '/api/publish');
     assert.equal(sent?.body?.revision, 'r4');
     assert.ok(Array.isArray(sent?.body?.files));
+    view.unmount();
+  });
+});
+
+describe('a publish whose answer was lost (D239)', () => {
+  /** The history, with this checkpoint's publish landed just now. */
+  const landed = (revision: string) =>
+    reply({
+      publishes: [
+        {
+          revision,
+          slug: 'bakery',
+          publishedAt: new Date().toISOString(),
+          available: true,
+          live: true,
+          url: 'https://bakery.vibld-preview.dev/',
+        },
+      ],
+    });
+
+  async function settle() {
+    await act(async () => {
+      for (let turn = 0; turn < 5; turn += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
+    });
+  }
+
+  it('calls it live when the history shows it landed, not failed', async () => {
+    const all: Call[] = [];
+    globalThis.fetch = (async (
+      input: RequestInfo | URL,
+      init?: RequestInit,
+    ) => {
+      const url = String(input);
+      all.push({ url, ...(init?.method ? { method: init.method } : {}) });
+      if (url === '/api/publish') throw new TypeError('Load failed');
+      if (url === '/api/projects/project-7/publishes') return landed('r1');
+      return reply({});
+    }) as typeof fetch;
+    const view = await mount(
+      <PublishButton snapshot={snapshot('r1')} projectId="project-7" />,
+    );
+    await view.type('bakery');
+    await view.click();
+    await settle();
+    assert.doesNotMatch(view.container.textContent ?? '', /Load failed/);
+    assert.match(
+      view.container.textContent ?? '',
+      /Live at https:\/\/bakery\.vibld-preview\.dev\//,
+    );
+    assert.ok(
+      all.some((call) => call.url === '/api/projects/project-7/publishes'),
+    );
+    view.unmount();
+  });
+
+  it('waits out a busy build rather than saying the publish failed', async () => {
+    const history = held(() => landed('r1'));
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === '/api/publish') {
+        return reply(
+          {
+            error:
+              'Another build is already running for this project. Try again once it has finished.',
+            reason: 'already-running',
+          },
+          422,
+        );
+      }
+      if (url === '/api/projects/project-7/publishes') return history.answer();
+      return reply({});
+    }) as typeof fetch;
+    const view = await mount(
+      <PublishButton snapshot={snapshot('r1')} projectId="project-7" />,
+    );
+    await view.type('bakery');
+    await view.click();
+    await settle();
+    assert.equal(view.container.querySelector('[role="alert"]'), null);
+    assert.match(
+      view.container.querySelector('[role="status"]')?.textContent ?? '',
+      /already running/,
+    );
+    assert.equal(view.label(), 'Publishing…');
+    assert.equal(view.busy(), true);
+
+    await history.land();
+    await settle();
+    assert.match(view.container.textContent ?? '', /Live at/);
+    view.unmount();
+  });
+
+  it('still says failed where there is no history to look in', async () => {
+    globalThis.fetch = (async () => {
+      throw new TypeError('Load failed');
+    }) as typeof fetch;
+    const view = await mount(<PublishButton snapshot={snapshot('r1')} />);
+    await view.type('bakery');
+    await view.click();
+    await settle();
+    assert.match(
+      view.container.querySelector('[role="alert"]')?.textContent ?? '',
+      /Load failed/,
+    );
     view.unmount();
   });
 });

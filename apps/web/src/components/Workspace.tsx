@@ -1,7 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import { locatePicks } from '@vibld/core';
-import type { LocatedPick, ProjectSnapshot } from '@vibld/core';
+import type {
+  LocatedPick,
+  PreviewTextEdit,
+  ProjectSnapshot,
+} from '@vibld/core';
 import type { BuilderState, DraftPreview } from '../generation/session.ts';
 import {
   showingChecked as isShowingChecked,
@@ -20,12 +24,22 @@ import { CodeViewer } from './CodeViewer.tsx';
 import { FileList } from './FileList.tsx';
 import { PreviewPanel } from './PreviewPanel.tsx';
 import { noteFor } from '../generation/pane-gaps.ts';
+import { saveTextEdit } from '../generation/text-edit.ts';
 import { RunHistory } from './RunHistory.tsx';
 import { CheckpointHistory } from './CheckpointHistory.tsx';
+import { ContentPanel } from './ContentPanel.tsx';
+import type { ContentDraft } from './ContentPanel.tsx';
+import { KeysPanel } from './KeysPanel.tsx';
+import { FormsPanel } from './FormsPanel.tsx';
+import { PaymentsPanel } from './PaymentsPanel.tsx';
 
 const TABS = [
   { id: 'preview', label: 'Preview' },
   { id: 'code', label: 'Code' },
+  { id: 'content', label: 'Content' },
+  { id: 'keys', label: 'Keys' },
+  { id: 'forms', label: 'Forms' },
+  { id: 'payments', label: 'Payments' },
   { id: 'console', label: 'Console' },
   { id: 'problems', label: 'Problems' },
   { id: 'history', label: 'History' },
@@ -49,14 +63,19 @@ export function Workspace({
   /** A pick, located in the files of `revision`, the one it was made on. */
   onPick?: (pick: LocatedPick, revision: string | null) => void;
   /**
-   * A checkpoint restored from the History tab (D152), for the session to
-   * hold as the accepted one, so the preview and the next build follow it.
+   * A checkpoint restored from the History tab (D152), or written by Edit
+   * text in the preview (D209) or the Content tab (D218, `kind` 'edit'), for the session to hold as
+   * the accepted one, so the preview and the next build follow it.
    */
   onCheckpointRestored?: (
     projectId: string,
     snapshot: ProjectSnapshot,
+    kind?: 'restore' | 'edit',
   ) => boolean | Promise<boolean>;
-  /** A restore from the History tab sets off; answers its release. */
+  /**
+   * A restore from the History tab, or a text edit's write, sets off;
+   * answers its release.
+   */
   onCheckpointRestoring?: () => () => void;
   /**
    * Off screen without being taken apart. The preview sandbox, the chosen
@@ -67,7 +86,27 @@ export function Workspace({
    */
   hidden?: boolean;
 }) {
-  const [activeTab, setActiveTab] = useState<TabId>('preview');
+  // A link that asks for a key (D193, `?key=VITE_NAME`) opens on the Keys
+  // tab with that name first. Read once, as the page loads.
+  const [requestedKey] = useState(() =>
+    typeof location === 'undefined'
+      ? null
+      : new URLSearchParams(location.search).get('key'),
+  );
+  // The email about new form responses links to the Forms tab (D281,
+  // `?tab=forms`). Back from Stripe's onboarding (D282, `?payments=`), the
+  // Payments tab, which reads the account again.
+  const [activeTab, setActiveTab] = useState<TabId>(() => {
+    if (requestedKey) return 'keys';
+    if (typeof location === 'undefined') return 'preview';
+    const search = new URLSearchParams(location.search);
+    if (search.get('tab') === 'forms') return 'forms';
+    if (search.has('payments')) return 'payments';
+    return 'preview';
+  });
+  // Unsaved content edits (D218), held here so a look at Preview or Code
+  // and back does not lose them: the Content panel unmounts on a switch.
+  const contentDrafts = useState<Record<string, ContentDraft>>({});
   const [requestedPath, setRequestedPath] = useState<string | null>(null);
   const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   // Owned here, not by PreviewPanel: this component does not unmount when a
@@ -152,6 +191,40 @@ export function Workspace({
       updateLive.current(next.files, next.revision, projectId);
     }
   }, [wantsUpdate, code?.revision, projectId]);
+
+  // Edit text (D209): text typed over the live preview, found in the
+  // accepted code and written as an edit checkpoint, then held the way a
+  // restore from History is, which is what brings the preview up to date.
+  // Read at the moment it is saved, not when the page was loaded, and only
+  // for a project the Worker holds, since that is where it is written.
+  // The typed text comes from the page, and is found in the accepted code,
+  // so the page has to be showing that code: while it updates, or when it
+  // is left on another revision, the old text could match somewhere else.
+  const textEditBlocked =
+    state.running ||
+    state.chatting ||
+    state.opening ||
+    sandbox.updating ||
+    servedRevision !== (state.acceptedSnapshot?.revision ?? null);
+  const editContext = useRef({
+    projectId,
+    snapshot: state.acceptedSnapshot,
+    busy: textEditBlocked || state.restoring,
+  });
+  editContext.current = {
+    projectId,
+    snapshot: state.acceptedSnapshot,
+    busy: textEditBlocked || state.restoring,
+  };
+  const onTextEdit =
+    projectId && onCheckpointRestored
+      ? (edit: PreviewTextEdit) =>
+          saveTextEdit(edit, {
+            ...editContext.current,
+            adopt: (id, snapshot) => onCheckpointRestored(id, snapshot, 'edit'),
+            ...(onCheckpointRestoring ? { hold: onCheckpointRestoring } : {}),
+          })
+      : undefined;
 
   // A sandbox is a live copy of one project's checkpoint, and there is one
   // per account. Opening another project stops it, rather than leaving the
@@ -295,6 +368,8 @@ export function Workspace({
                     )
                 : undefined
             }
+            {...(onTextEdit ? { onTextEdit } : {})}
+            textEditBlocked={textEditBlocked}
           />
         ) : null}
 
@@ -337,6 +412,54 @@ export function Workspace({
               <CodeViewer file={selected} />
             </div>
           </div>
+        ) : null}
+
+        {activeTab === 'content' ? (
+          // Content files (D218): forms drawn from the schemas beside them,
+          // saved the way Edit text saves (D209), against the accepted code.
+          <ContentPanel
+            drafts={contentDrafts}
+            projectId={projectId}
+            snapshot={state.acceptedSnapshot}
+            busy={
+              state.running ||
+              state.chatting ||
+              state.opening ||
+              state.restoring
+            }
+            {...(onCheckpointRestored
+              ? {
+                  onSaved: (id: string, snapshot: ProjectSnapshot) =>
+                    onCheckpointRestored(id, snapshot, 'edit'),
+                }
+              : {})}
+            {...(onCheckpointRestoring
+              ? { onSaving: onCheckpointRestoring }
+              : {})}
+          />
+        ) : null}
+
+        {activeTab === 'keys' ? (
+          // Keys for third-party services (D193), entered here and never
+          // into the conversation.
+          <KeysPanel
+            key={projectId ?? 'none'}
+            projectId={projectId}
+            snapshot={state.acceptedSnapshot}
+            requested={requestedKey}
+          />
+        ) : null}
+
+        {activeTab === 'forms' ? (
+          // Responses to the published site's forms (D281).
+          <FormsPanel key={projectId ?? 'none'} projectId={projectId} />
+        ) : activeTab === 'payments' ? (
+          // Visitor payments on the published site (D282).
+          <PaymentsPanel
+            key={projectId ?? 'none'}
+            projectId={projectId}
+            snapshot={state.acceptedSnapshot}
+          />
         ) : null}
 
         {activeTab === 'console' ? (

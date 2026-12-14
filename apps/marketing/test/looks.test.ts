@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
 import { contrastRatio } from '@vibld/ai/contrast';
-import { STYLE_PRESETS } from '@vibld/ai/style-presets';
+import { LISTED_STYLE_PRESETS, STYLE_PRESETS } from '@vibld/ai/style-presets';
 
 import { DEMO_SITE_IDS } from '../app/demo-sites.ts';
 import {
@@ -58,10 +58,10 @@ const ALL_LOOKS: Look[] = [
 ];
 
 describe('which looks exist', () => {
-  it('draws every preset the builder knows, in its order', () => {
+  it('draws every preset the builder offers, in its order', () => {
     assert.deepEqual(
       presetLooks().map((look) => look.id),
-      STYLE_PRESETS.map((preset) => preset.id),
+      LISTED_STYLE_PRESETS.map((preset) => preset.id),
     );
   });
 

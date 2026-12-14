@@ -1,4 +1,4 @@
-import { STYLE_PRESETS } from '@vibld/ai/style-presets';
+import { LISTED_STYLE_PRESETS } from '@vibld/ai/style-presets';
 import type { StylePreset } from '@vibld/ai/style-presets';
 
 /**
@@ -59,7 +59,7 @@ function pairsOf(preset: StylePreset): CataloguePair[] | null {
 }
 
 export function catalogue(): CatalogueEntry[] {
-  return STYLE_PRESETS.map((preset) => ({
+  return LISTED_STYLE_PRESETS.map((preset) => ({
     id: preset.id,
     name: preset.name,
     description: preset.description,

@@ -3,6 +3,7 @@ import type { ProjectFile, ProjectSnapshot } from '@vibld/core';
 import {
   publishProject,
   unpublishProject,
+  waitForPublish,
 } from '../generation/publish-client.ts';
 import { createStatusGate } from '../github/panel-view.ts';
 import { CustomDomain } from './CustomDomain.tsx';
@@ -67,6 +68,13 @@ type PublishState =
    * name we never saw go out.
    */
   | { phase: 'publishing'; publishedSlug?: string }
+  /**
+   * A publish whose answer did not say whether it worked (D239): the reply
+   * was lost, or another build held the lock. The history is being read
+   * until the site serves this checkpoint. `publishedSlug` as in
+   * `publishing`, for the same reason: it may still land.
+   */
+  | { phase: 'checking'; why: 'lost' | 'busy'; publishedSlug?: string }
   | { phase: 'removing'; slug: string }
   | { phase: 'published'; slug: string; url: string; skipped: string[] }
   /** Off the web, and the name still ours. Publishing again puts it back. */
@@ -152,16 +160,33 @@ export function PublishButton({
   snapshot,
   projectId = null,
   site = null,
+  onPublished,
 }: {
   snapshot: ProjectSnapshot;
   projectId?: string | null;
   site?: ProjectSite | null;
+  /** The site's address after each publish here, for the menu around it. */
+  onPublished?: (url: string) => void;
 }) {
   const [state, setState] = useState<PublishState>(() => initialState(site));
+  const publishedUrl = state.phase === 'published' ? state.url : null;
+  useEffect(() => {
+    if (publishedUrl) onPublished?.(publishedUrl);
+    // Once per address: a parent that passes a new function each render
+    // must not be told again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [publishedUrl]);
   const [slugInput, setSlugInput] = useState('');
   const publishes = useRef(createStatusGate());
   /** Moves on after each publish here, so an open history shows it. */
   const [published, setPublished] = useState(0);
+
+  // Gone from the page, nobody is waiting: a history still being read for a
+  // lost publish (D239) stops at its next turn.
+  useEffect(() => {
+    const gate = publishes.current;
+    return () => gate.supersede();
+  }, []);
 
   const knownSlug =
     state.phase === 'published' ||
@@ -206,7 +231,7 @@ export function PublishButton({
       // nothing cancels the request, so it may still land and put the site
       // up. Keeping the name with "Take it down" beside it is the side that
       // never leaves a live site without a control that reaches it.
-      if (previous.phase === 'publishing') {
+      if (previous.phase === 'publishing' || previous.phase === 'checking') {
         return { phase: 'idle', publishedSlug: previous.publishedSlug };
       }
       if (previous.phase === 'removing') {
@@ -318,6 +343,9 @@ export function PublishButton({
         ? { phase: 'publishing' }
         : { phase: 'publishing', publishedSlug: decision.publishedSlug },
     );
+    // When the request left, so a publish found in the history afterwards
+    // can be told from an earlier one (D239).
+    const since = Date.now();
     try {
       const result = await publishProject(
         decision.files,
@@ -330,6 +358,17 @@ export function PublishButton({
         projectId ? decision.revision : null,
       );
       if (!current()) return;
+      if (!result.ok && result.unsure && projectId) {
+        await confirmLanded(
+          projectId,
+          decision,
+          result.unsure,
+          result.error,
+          since,
+          current,
+        );
+        return;
+      }
       if (result.ok) setPublished((count) => count + 1);
       setState(
         result.ok
@@ -343,15 +382,68 @@ export function PublishButton({
       );
     } catch (error) {
       if (!current()) return;
-      setState({
-        phase: 'failed',
-        error:
-          error instanceof Error
-            ? error.message
-            : 'The project could not be published.',
-        ...nameFields(decision),
-      });
+      const message =
+        error instanceof Error
+          ? error.message
+          : 'The project could not be published.';
+      // No answer at all: the connection dropped, and the Worker may well
+      // have carried on and put the site up (D239).
+      if (projectId) {
+        await confirmLanded(
+          projectId,
+          decision,
+          'lost',
+          message,
+          since,
+          current,
+        );
+        return;
+      }
+      setState({ phase: 'failed', error: message, ...nameFields(decision) });
     }
+  }
+
+  /**
+   * After an answer that did not say whether the publish worked (D239):
+   * read the history until the site serves the checkpoint, and only then
+   * call it live; call it failed only once the Worker's own bound on a
+   * publish has passed without it.
+   */
+  async function confirmLanded(
+    project: string,
+    decision: Extract<Decision, { act: 'publish' }>,
+    why: 'lost' | 'busy',
+    error: string,
+    since: number,
+    current: () => boolean,
+  ) {
+    setState(
+      decision.publishedSlug === undefined
+        ? { phase: 'checking', why }
+        : { phase: 'checking', why, publishedSlug: decision.publishedSlug },
+    );
+    const landed = await waitForPublish(project, decision.revision, since, {
+      current,
+    });
+    if (!current()) return;
+    if (landed) {
+      setPublished((count) => count + 1);
+      setState({
+        phase: 'published',
+        slug: landed.slug,
+        url: landed.url,
+        skipped: [],
+      });
+      return;
+    }
+    setState({
+      phase: 'failed',
+      error:
+        why === 'busy'
+          ? error
+          : 'The connection dropped during the publish, and it has not gone live. Try again.',
+      ...nameFields(decision),
+    });
   }
 
   if (state.phase === 'confirming') {
@@ -405,7 +497,10 @@ export function PublishButton({
     );
   }
 
-  const busy = state.phase === 'publishing' || state.phase === 'removing';
+  const busy =
+    state.phase === 'publishing' ||
+    state.phase === 'checking' ||
+    state.phase === 'removing';
 
   if (state.phase === 'held') {
     return (
@@ -439,7 +534,7 @@ export function PublishButton({
         onClick={askToPublish}
         disabled={busy}
       >
-        {state.phase === 'publishing'
+        {state.phase === 'publishing' || state.phase === 'checking'
           ? 'Publishing…'
           : state.phase === 'taken-down'
             ? 'Publish again'
@@ -470,6 +565,13 @@ export function PublishButton({
               supported: {state.skipped.join(', ')})
             </>
           ) : null}
+        </p>
+      ) : null}
+      {state.phase === 'checking' ? (
+        <p className="pane-note" role="status">
+          {state.why === 'busy'
+            ? 'A build for this project is already running, perhaps an earlier publish. Waiting to see whether this checkpoint goes live.'
+            : 'The connection dropped, but the publish may still be running. Waiting to see whether it goes live.'}
         </p>
       ) : null}
       {state.phase === 'taken-down' ? (

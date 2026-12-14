@@ -57,6 +57,8 @@ import {
 import type { BuildFailureReason, buildProject } from './publish-client.ts';
 import { LEDGER_CALL_TIMEOUT_MS } from './reserve.ts';
 import type { reserveBudget } from './reserve.ts';
+import { loadReferenceImages } from './reference-images.ts';
+import type { ReferenceImageRef } from './reference-images.ts';
 import { BUILD_INPUT_CHARS } from './run-ceiling.ts';
 import { OUT_OF_TIME, retrying, sleep, withinDeadline } from '@vibld/core';
 
@@ -128,6 +130,12 @@ export interface WorkflowParams {
    * something this Workflow goes and looks up itself.
    */
   referenceContext?: string;
+  /**
+   * Reference screenshots attached to this build (D251), by upload id
+   * (`reference-images.ts`). The bytes are read in the outline step that
+   * sends them and deleted once the model steps are over.
+   */
+  referenceImages?: ReferenceImageRef[];
   /**
    * The caller's media library as the prompt describes it, read at request
    * time (`/api/media`). Carried rather than re-read in the Workflow so the
@@ -1228,6 +1236,8 @@ export interface BuildStepDeps {
   meter?: CallMeter;
   /** The palette derived from the reference page, when there is one. */
   palette?: DerivedPalette | null;
+  /** Where the run's reference screenshots are read from (D251). */
+  referenceBucket?: R2Bucket;
 }
 
 /**
@@ -1279,6 +1289,16 @@ export async function buildInSteps(
     // Empty is passed too: the build is told there are no files.
     ...(params.media ? { media: params.media } : {}),
     ...(deps.palette ? { palette: deps.palette } : {}),
+    ...(params.referenceImages?.length && deps.referenceBucket
+      ? {
+          referenceImages: () =>
+            loadReferenceImages(
+              deps.referenceBucket!,
+              params.userId,
+              params.referenceImages!,
+            ),
+        }
+      : {}),
     onUnexpectedError: (error) => {
       console.error('plan generation failed', error);
     },

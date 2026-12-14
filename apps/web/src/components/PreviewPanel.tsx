@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, RefObject } from 'react';
-import type { PreviewPick } from '@vibld/core';
+import type { PreviewPick, PreviewTextEdit } from '@vibld/core';
 import type { BuilderState, DraftPreview } from '../generation/session.ts';
 import { buildPreviewDocument } from '../generation/preview.ts';
 import {
@@ -19,6 +19,7 @@ import {
 import { BuildCheckBadge } from './BuildCheckBadge.tsx';
 import { usePreviewInspector } from '../generation/use-preview-inspector.ts';
 import type { PreviewInspector } from '../generation/use-preview-inspector.ts';
+import type { TextEditOutcome } from '../generation/text-edit.ts';
 import { LifecycleBar } from './LifecycleBar.tsx';
 import { ProgressMeter } from './ProgressMeter.tsx';
 
@@ -58,6 +59,8 @@ export function PreviewPanel({
   sandbox,
   draft = null,
   onPick,
+  onTextEdit,
+  textEditBlocked = false,
 }: {
   state: BuilderState;
   sandbox: PreviewSandbox;
@@ -67,6 +70,13 @@ export function PreviewPanel({
    * offered.
    */
   onPick?: (pick: PreviewPick) => void;
+  /**
+   * Text typed over an element in the live preview (D209), to save as an
+   * edit of the code. Without it, Edit text is not offered.
+   */
+  onTextEdit?: (edit: PreviewTextEdit) => Promise<TextEditOutcome>;
+  /** A build or a reply is under way: Edit text waits for it. */
+  textEditBlocked?: boolean;
   /**
    * The sketch to show while a first build runs (docs/decisions.md,
    * 2026-09-28, the draft preview), or null. Passed rather than read from
@@ -90,7 +100,13 @@ export function PreviewPanel({
     : sandbox.page
       ? `page:${sandbox.page.key}`
       : `url:${sandbox.status?.status === 'ready' ? sandbox.status.url : ''}`;
-  const inspector = usePreviewInspector(liveFrame, pageKey, onPick);
+  const inspector = usePreviewInspector(liveFrame, pageKey, onPick, onTextEdit);
+  // A build that starts takes Edit text off: what it accepts would be
+  // edited over, and the Worker refuses an edit while it runs.
+  const { mode: inspectMode, setMode: setInspectMode } = inspector;
+  useEffect(() => {
+    if (textEditBlocked && inspectMode === 'edit') setInspectMode(null);
+  }, [textEditBlocked, inspectMode, setInspectMode]);
   const [device, setDevice] = useState<DeviceId>('desktop');
   const frameWidth = DEVICES.find((entry) => entry.id === device)?.width;
   // The frame is border-box with a 1px border each side, so the page
@@ -187,6 +203,7 @@ export function PreviewPanel({
         <>
           <PreviewToolbar
             inspector={inspector}
+            editBlocked={textEditBlocked}
             device={device}
             onDevice={setDevice}
           />
@@ -201,6 +218,7 @@ export function PreviewPanel({
         <>
           <PreviewToolbar
             inspector={inspector}
+            editBlocked={textEditBlocked}
             device={device}
             onDevice={setDevice}
           />
@@ -509,19 +527,22 @@ type DeviceId = (typeof DEVICES)[number]['id'];
 /**
  * Above the live frame: the width to look at it in (D192), then Select and
  * Annotate (D188), which attach what is pointed at to the next message
- * with the file and line that write it. Those two are shown only once the
- * page says its inspector is running.
+ * with the file and line that write it, and Edit text (D209), which writes
+ * text typed over the page into the code with no model run. Those are
+ * shown only once the page says its inspector is running.
  */
 function PreviewToolbar({
   inspector,
+  editBlocked,
   device,
   onDevice,
 }: {
   inspector: PreviewInspector;
+  editBlocked: boolean;
   device: DeviceId;
   onDevice: (device: DeviceId) => void;
 }) {
-  const { ready, mode, setMode } = inspector;
+  const { ready, mode, setMode, canEdit, saving, note } = inspector;
   return (
     <div className="preview__inspect">
       <div className="preview__devices" role="group" aria-label="Preview width">
@@ -566,14 +587,39 @@ function PreviewToolbar({
           >
             Annotate
           </button>
+          {canEdit ? (
+            <button
+              type="button"
+              className={`chip${mode === 'edit' ? ' chip--on' : ''}`}
+              aria-pressed={mode === 'edit'}
+              disabled={editBlocked}
+              onClick={() => setMode(mode === 'edit' ? null : 'edit')}
+              title={
+                editBlocked
+                  ? 'Wait for the build and the preview to finish to edit text.'
+                  : 'Click text in the preview and type to change it, with no build and no credit'
+              }
+            >
+              Edit text
+            </button>
+          ) : null}
         </div>
       ) : null}
       {mode ? (
         <span className="preview__inspect-hint" role="status">
           {mode === 'select'
             ? 'Click an element in the preview. Esc to stop.'
-            : 'Drag a box around what you mean. Esc to stop.'}
+            : mode === 'annotate'
+              ? 'Drag a box around what you mean. Esc to stop.'
+              : saving
+                ? 'Saving the edit…'
+                : 'Click text and type. Enter to save, Esc to cancel.'}
         </span>
+      ) : null}
+      {note ? (
+        <p className="pane-note preview__inspect-note" role="alert">
+          {note}
+        </p>
       ) : null}
     </div>
   );

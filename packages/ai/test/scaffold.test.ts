@@ -31,6 +31,14 @@ import {
 } from '../src/scaffold.ts';
 import { BACKDROPS, backdropPath } from '../src/backdrops.ts';
 import { STAGE_PATH } from '../src/scenes.ts';
+import { FIGURE_ENGINE_PATH } from '../src/figures.ts';
+import { I18N_PATH } from '../src/languages.ts';
+import { MARKDOWN_PATH } from '../src/markdown.ts';
+import { BOOKING_EMBED_PATH } from '../src/booking.ts';
+import { LOCAL_BUSINESS_PATH } from '../src/local-business.ts';
+import { MENU_PATH, QR_PATH } from '../src/menus.ts';
+import { QUOTE_PATH } from '../src/quotes.ts';
+import { BOOKING_NOTIFY_PATH, BOOKING_PATH } from '../src/booking-native.ts';
 import { OPTIONAL_PACKAGES, stackDependencies } from '../src/stack.ts';
 import { UI_COMPONENTS, uiPath } from '../src/ui-components.ts';
 import {
@@ -117,6 +125,18 @@ describe("Vibld's own files (D71)", () => {
     assert.match(readme, /npm install/);
     assert.match(readme, /`src\/App\.tsx`/);
     assert.ok(!readme.includes('src/components/ui/'));
+    assert.ok(!readme.includes('## Backend'));
+  });
+
+  it('give a project with a supabase/ folder a README section on connecting it', () => {
+    const readme = scaffoldFiles({ title: 'Todos', description: 'A list.' }, [
+      { path: 'src/App.tsx', content: '' },
+      { path: 'supabase/migrations/1_todos.sql', content: '' },
+    ]).find((file) => file.path === 'README.md')!.content;
+    assert.match(readme, /## Backend/);
+    assert.match(readme, /Sync to\s+Supabase/);
+    assert.match(readme, /supabase db push/);
+    assert.match(readme, /supabase functions deploy/);
   });
 
   it('agree with each other and with what the prompt says about them', () => {
@@ -688,13 +708,24 @@ describe("Vibld's own files and the file limit (D236)", () => {
   it('number at most one per reserved path', () => {
     assert.equal(
       MAX_VIBLD_FILES,
-      SCAFFOLD_PATHS.length + 1 + BACKDROPS.length + 1 + UI_COMPONENTS.length,
+      SCAFFOLD_PATHS.length + 1 + BACKDROPS.length + 12 + UI_COMPONENTS.length,
     );
     const paths = new Set([
       ...SCAFFOLD_PATHS,
       STYLE_TOKENS_PATH,
       ...BACKDROPS.map(backdropPath),
       STAGE_PATH,
+      FIGURE_ENGINE_PATH,
+      I18N_PATH,
+      MARKDOWN_PATH,
+      BOOKING_EMBED_PATH,
+      LOCAL_BUSINESS_PATH,
+      MENU_PATH,
+      QR_PATH,
+      QUOTE_PATH,
+      BOOKING_PATH,
+      'supabase/migrations/20261027000000_vibld_booking.sql',
+      BOOKING_NOTIFY_PATH,
       ...UI_COMPONENTS.map(uiPath),
     ]);
     assert.equal(paths.size, MAX_VIBLD_FILES);

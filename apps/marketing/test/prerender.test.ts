@@ -4,6 +4,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { before, describe, it } from 'node:test';
 
+import { FIGURE_TEMPLATES } from '../app/figures.ts';
 import { LAYERS } from '../app/layers.ts';
 import {
   DOC_GUIDES,
@@ -17,9 +18,10 @@ import {
 } from '../app/site.ts';
 import { PROVIDER_NAMES } from '@vibld/ai/select-client';
 import { STYLE_GALLERY_INDEX } from '@vibld/ai/style-gallery-index';
-import { STYLE_PRESETS } from '@vibld/ai/style-presets';
+import { LISTED_STYLE_PRESETS } from '@vibld/ai/style-presets';
 import { LOG } from '../app/demo-script.ts';
 import { dollars, priceLabel, readPlans } from '../app/plans.ts';
+import { NICHES } from '../app/niches.ts';
 import { USE_CASES } from '../app/use-cases.ts';
 import { STYLE_CARD_CHUNK, STYLE_CARD_PATHS } from '../app/style-cards.ts';
 import { TEMPLATES } from '../app/templates.ts';
@@ -102,15 +104,19 @@ describe('every declared route is prerendered', () => {
     // (public/fonts). Both are directories of files, never pages, and the
     // fonts test below checks the second holds nothing else. `layers` holds
     // the layers' reference pages (app/layers.ts), copied from public/
-    // rather than prerendered; the links test checks each one is there.
-    // `og` holds the templates' share images (template-preview.test.ts).
+    // rather than prerendered, and `figures` the figure templates' pages
+    // (app/figures.ts) the same way; the links test checks each one is
+    // there. `og` holds the templates' share images (template-preview.test.ts)
+    // and `img` the Cinematic Hero images (D264), files and never pages.
     const emitted = readdirSync(CLIENT).filter(
       (entry) =>
         statSync(join(CLIENT, entry)).isDirectory() &&
         entry !== 'assets' &&
         entry !== 'fonts' &&
         entry !== 'layers' &&
+        entry !== 'figures' &&
         entry !== 'og' &&
+        entry !== 'img' &&
         !entry.startsWith('.'),
     );
     for (const dir of emitted) {
@@ -577,11 +583,12 @@ describe('internal links', () => {
    */
   it('never points at a page that was not built', () => {
     const declared = new Set(ROUTE_PATHS);
-    // A layer's reference page is a file from public/, not a route: it
-    // counts when the file it is served from was copied into the build.
-    for (const layer of LAYERS) {
-      if (existsSync(join(CLIENT, layer.livePath.slice(1), 'index.html'))) {
-        declared.add(layer.livePath);
+    // A layer's reference page or a template's figure is a file from
+    // public/, not a route: it counts when the file it is served from was
+    // copied into the build.
+    for (const { livePath } of [...LAYERS, ...FIGURE_TEMPLATES]) {
+      if (existsSync(join(CLIENT, livePath.slice(1), 'index.html'))) {
+        declared.add(livePath);
       }
     }
     const broken: string[] = [];
@@ -857,6 +864,7 @@ describe('the product pages', () => {
       signupCredit: worker('signup-credit.ts'),
       stripeClient: worker('stripe-client.ts'),
       modelAccess: worker('model-access.ts'),
+      eventPass: worker('event-pass.ts'),
     });
     for (const path of ['/pricing', '/']) {
       // Text only: the figures sit in separate elements.
@@ -932,9 +940,25 @@ describe('the product pages', () => {
     }
   });
 
+  it('draws each niche page with its own designs, linked from /for (D285)', () => {
+    const index = read('/for');
+    for (const niche of NICHES) {
+      assert.ok(index.includes(`href="/for/${niche.slug}"`), niche.slug);
+      const html = read(`/for/${niche.slug}`);
+      for (const id of niche.templates) {
+        assert.ok(
+          html.includes(`id="template-${id}"`) &&
+            html.includes(`href="/templates/${id}"`),
+          `/for/${niche.slug} does not draw ${id}`,
+        );
+      }
+      assert.ok(html.includes(`href="${niche.gallery}"`), niche.gallery);
+    }
+  });
+
   it('draws every style on /styles, and says which colours are a demonstration', () => {
     const html = read('/styles');
-    for (const preset of STYLE_PRESETS) {
+    for (const preset of LISTED_STYLE_PRESETS) {
       assert.ok(
         html.includes(`data-look="${preset.id}"`),
         `/styles does not draw ${preset.id}`,
@@ -1092,6 +1116,7 @@ describe('structured data a search engine or an assistant reads', () => {
     signupCredit: worker('signup-credit.ts'),
     stripeClient: worker('stripe-client.ts'),
     modelAccess: worker('model-access.ts'),
+    eventPass: worker('event-pass.ts'),
   });
 
   it('gives every page below the home page a breadcrumb that ends at its canonical URL', () => {
@@ -1371,6 +1396,23 @@ describe('the template catalog for WebMCP', () => {
         existsSync(htmlPathFor(entry.url)),
         `${entry.url} was not built`,
       );
+    }
+  });
+});
+
+describe('template pages (D254)', () => {
+  it('start a corrected design with its corrections', () => {
+    const corrected = read('/templates/bram-oduya');
+    assert.match(corrected, /%23%23%23\+Corrections/);
+    assert.match(corrected, /No\+carousel/);
+  });
+
+  it('offer no hidden screen to add', () => {
+    const page = read('/templates/bram-oduya');
+    assert.match(page, /Add app screens/);
+    assert.ok(page.includes('mendwick'));
+    for (const id of ['parleydesk', 'quotara', 'varnel', 'zestlane']) {
+      assert.ok(!page.includes(id), id);
     }
   });
 });

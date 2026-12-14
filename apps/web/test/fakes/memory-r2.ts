@@ -2,14 +2,18 @@
 export class InMemoryR2Bucket implements R2Bucket {
   #objects = new Map<
     string,
-    { value: string | Uint8Array; contentType?: string }
+    { value: string | Uint8Array; contentType?: string; uploaded: Date }
   >();
+
+  /** When the next `put` says it was uploaded, for tests that age objects. */
+  now: () => Date = () => new Date();
 
   async get(key: string): Promise<{
     size: number;
     body: ReadableStream<Uint8Array>;
     text(): Promise<string>;
     arrayBuffer(): Promise<ArrayBuffer>;
+    httpMetadata?: { contentType?: string };
   } | null> {
     const stored = this.#objects.get(key);
     if (stored === undefined) return null;
@@ -22,6 +26,9 @@ export class InMemoryR2Bucket implements R2Bucket {
       text: async () =>
         typeof value === 'string' ? value : new TextDecoder().decode(value),
       arrayBuffer: async () => bytes.slice().buffer,
+      ...(stored.contentType
+        ? { httpMetadata: { contentType: stored.contentType } }
+        : {}),
     };
   }
 
@@ -55,6 +62,7 @@ export class InMemoryR2Bucket implements R2Bucket {
             );
     this.#objects.set(key, {
       value: stored,
+      uploaded: this.now(),
       ...(options?.httpMetadata?.contentType
         ? { contentType: options.httpMetadata.contentType }
         : {}),
@@ -69,17 +77,29 @@ export class InMemoryR2Bucket implements R2Bucket {
   }
 
   /** Keys under a prefix in key order, a page at a time, as R2 lists them. */
-  async list(options: { prefix: string; limit?: number }): Promise<{
-    objects: { key: string }[];
+  async list(options: {
+    prefix: string;
+    limit?: number;
+    cursor?: string;
+  }): Promise<{
+    objects: { key: string; uploaded: Date }[];
     truncated: boolean;
+    cursor?: string;
   }> {
     const limit = options.limit ?? 1000;
     const keys = [...this.#objects.keys()]
       .filter((key) => key.startsWith(options.prefix))
+      .filter((key) => options.cursor === undefined || key > options.cursor)
       .sort();
+    const page = keys.slice(0, limit);
+    const truncated = keys.length > limit;
     return {
-      objects: keys.slice(0, limit).map((key) => ({ key })),
-      truncated: keys.length > limit,
+      objects: page.map((key) => ({
+        key,
+        uploaded: this.#objects.get(key)!.uploaded,
+      })),
+      truncated,
+      ...(truncated ? { cursor: page[page.length - 1] } : {}),
     };
   }
 

@@ -89,6 +89,26 @@ jobs:
           printf '%s' "$PUBLISH_INTERNAL_SECRET" | pnpm dlx wrangler@4.137.0 secret put PUBLISH_INTERNAL_SECRET
           echo "Synced PUBLISH_INTERNAL_SECRET." >> "$GITHUB_STEP_SUMMARY"
 
+      # Turnstile for forms on published sites (D281). Optional: without
+      # both, forms still work, guarded by the honeypot and the rate limit.
+      - name: Sync the forms Turnstile keys to the Worker
+        shell: bash
+        working-directory: apps/publish
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          FORMS_TURNSTILE_SITE_KEY: ${{ secrets.FORMS_TURNSTILE_SITE_KEY }}
+          FORMS_TURNSTILE_SECRET_KEY: ${{ secrets.FORMS_TURNSTILE_SECRET_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -n "$FORMS_TURNSTILE_SITE_KEY" ] && [ -n "$FORMS_TURNSTILE_SECRET_KEY" ]; then
+            printf '%s' "$FORMS_TURNSTILE_SITE_KEY" | pnpm dlx wrangler@4.137.0 secret put FORMS_TURNSTILE_SITE_KEY
+            printf '%s' "$FORMS_TURNSTILE_SECRET_KEY" | pnpm dlx wrangler@4.137.0 secret put FORMS_TURNSTILE_SECRET_KEY
+            echo "Synced the forms Turnstile keys." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Forms Turnstile keys not set -- forms on published sites run without Turnstile on this deploy." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
       # Idempotent, same as apps/web's own copy of this step -- wrangler
       # tracks what it has already applied in the database's own
       # `d1_migrations` table, so either Worker's deploy applying a pending

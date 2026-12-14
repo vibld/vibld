@@ -11,7 +11,8 @@ import type {
 import type { PreviewSandbox } from '../src/generation/use-preview-sandbox.ts';
 import { PreviewPanel } from '../src/components/PreviewPanel.tsx';
 import { INSPECT_MESSAGE } from '@vibld/core';
-import type { PreviewPick } from '@vibld/core';
+import type { PreviewPick, PreviewTextEdit } from '@vibld/core';
+import type { TextEditOutcome } from '../src/generation/text-edit.ts';
 
 /**
  * The preview, as it is actually wired.
@@ -525,6 +526,139 @@ describe('Select and Annotate on the live preview (D188)', () => {
   it('is not offered where nothing would take the pick', async () => {
     const view = await mount(stateWith('r1'), sandboxWith(READY, 'r1'));
     assert.ok(!view.button(/^Select$/));
+    view.unmount();
+  });
+});
+
+describe('Edit text on the live preview (D209)', () => {
+  async function mountEditing(
+    save: (edit: PreviewTextEdit) => Promise<TextEditOutcome>,
+    blocked = false,
+  ) {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    let root: Root;
+    const render = (isBlocked: boolean) =>
+      root.render(
+        <PreviewPanel
+          state={stateWith('r1')}
+          sandbox={sandboxWith(READY, 'r1')}
+          onPick={() => undefined}
+          onTextEdit={save}
+          textEditBlocked={isBlocked}
+        />,
+      );
+    await act(async () => {
+      root = createRoot(container);
+      render(blocked);
+    });
+    const frame = container.querySelector('iframe');
+    assert.ok(frame?.contentWindow);
+    const target = frame.contentWindow;
+    const sent: Record<string, unknown>[] = [];
+    target.postMessage = ((data: Record<string, unknown>) => {
+      sent.push(data);
+    }) as typeof target.postMessage;
+    const fromPage = async (data: Record<string, unknown>) => {
+      await act(async () => {
+        const event = new window.MessageEvent('message', {
+          data: { source: INSPECT_MESSAGE.fromPage, ...data },
+        });
+        Object.defineProperty(event, 'source', { value: target });
+        window.dispatchEvent(event);
+      });
+    };
+    const button = (label: string) =>
+      [...container.querySelectorAll('button')].find(
+        (entry) => entry.textContent === label,
+      );
+    await fromPage({ kind: 'ready' });
+    return {
+      container,
+      sent,
+      fromPage,
+      button,
+      async rerender(isBlocked: boolean) {
+        await act(async () => render(isBlocked));
+      },
+      unmount() {
+        act(() => root.unmount());
+        container.remove();
+      },
+    };
+  }
+
+  const edited = {
+    kind: 'edited',
+    id: 7,
+    before: 'Fresh coffee',
+    after: 'Hot coffee',
+    element: { tag: 'h1', components: ['Hero'] },
+  };
+
+  it('turns the page to editing, and saves what it reports', async () => {
+    const edits: PreviewTextEdit[] = [];
+    const view = await mountEditing(async (edit) => {
+      edits.push(edit);
+      return { saved: true, message: null };
+    });
+    const chip = view.button('Edit text');
+    assert.ok(chip);
+    await act(async () => chip.click());
+    assert.deepEqual(view.sent.at(-1), {
+      source: INSPECT_MESSAGE.toPage,
+      kind: 'mode',
+      mode: 'edit',
+    });
+    await view.fromPage(edited);
+    assert.equal(edits.length, 1);
+    assert.equal(edits[0]?.after, 'Hot coffee');
+    assert.deepEqual(view.sent.at(-1), {
+      source: INSPECT_MESSAGE.toPage,
+      kind: 'edit-result',
+      id: 7,
+      ok: true,
+    });
+    view.unmount();
+  });
+
+  it('tells the page to put an unsaved edit back, and says why near the toolbar', async () => {
+    const view = await mountEditing(async () => ({
+      saved: false,
+      message:
+        'That text could not be matched to one place in the code. Ask for the change in the chat instead.',
+    }));
+    await view.fromPage(edited);
+    assert.deepEqual(view.sent.at(-1), {
+      source: INSPECT_MESSAGE.toPage,
+      kind: 'edit-result',
+      id: 7,
+      ok: false,
+    });
+    const note = view.container.querySelector('.preview__inspect-note');
+    assert.match(note?.textContent ?? '', /could not be matched/);
+    view.unmount();
+  });
+
+  it('is off, and turned off, while a build runs', async () => {
+    const view = await mountEditing(async () => ({
+      saved: true,
+      message: null,
+    }));
+    await act(async () => view.button('Edit text')!.click());
+    await view.rerender(true);
+    assert.equal(view.button('Edit text')?.disabled, true);
+    assert.deepEqual(view.sent.at(-1), {
+      source: INSPECT_MESSAGE.toPage,
+      kind: 'mode',
+      mode: null,
+    });
+    view.unmount();
+  });
+
+  it('is not offered where nothing would save an edit', async () => {
+    const view = await mount(stateWith('r1'), sandboxWith(READY, 'r1'));
+    assert.equal(view.button(/^Edit text$/), undefined);
     view.unmount();
   });
 });

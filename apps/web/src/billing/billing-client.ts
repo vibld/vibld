@@ -208,12 +208,16 @@ export type PurchaseOption =
       tier: 'build' | 'ship';
       interval: 'monthly' | 'annual';
     }
-  | { kind: 'topup' };
+  | { kind: 'topup' }
+  /** An Event pass for one project (D297). */
+  | { kind: 'event-pass'; projectId: string };
 
 function bodyFor(option: PurchaseOption): Record<string, unknown> {
-  return option.kind === 'topup'
-    ? { topup: true }
-    : { tier: option.tier, interval: option.interval };
+  if (option.kind === 'topup') return { topup: true };
+  if (option.kind === 'event-pass') {
+    return { eventPass: { projectId: option.projectId } };
+  }
+  return { tier: option.tier, interval: option.interval };
 }
 
 /**

@@ -282,3 +282,49 @@ describe('the directions a build is given', () => {
     assert.ok(!styled.includes(section));
   });
 });
+
+describe('a corrected design as a direction (D254)', () => {
+  it('carries its corrections, after the layout they override', () => {
+    const entry = inspirationOf(findDesignTemplate('bram-oduya')!);
+    assert.equal(entry.corrections?.length, 1);
+    const section = catalogInspirationGuidance([entry])!;
+    const at = section.indexOf('Corrections, which override');
+    assert.ok(at > section.indexOf('Layout: '));
+    assert.ok(section.includes('No carousel'));
+  });
+
+  it('adds nothing for a design without corrections', () => {
+    const entry = inspirationOf(findDesignTemplate('tallyroot')!);
+    assert.deepEqual(entry.corrections, []);
+    assert.ok(!catalogInspirationGuidance([entry])!.includes('Corrections'));
+  });
+});
+
+describe('a design made around one image as a direction (D264)', () => {
+  it('names its hero image by absolute URL, srcset and alt text', () => {
+    const entry = inspirationOf(findDesignTemplate('ember-route')!);
+    assert.ok(entry.heroImage);
+    const section = catalogInspirationGuidance([entry])!;
+    assert.ok(
+      section.includes('https://vibld.com/img/cinematic/ember-route.webp'),
+    );
+    assert.ok(
+      section.includes(
+        'https://vibld.com/img/cinematic/ember-route-800.webp 800w',
+      ),
+    );
+    assert.ok(section.includes(`"${entry.heroImage.alt}"`));
+  });
+
+  it('survives the JSON file the Worker reads', () => {
+    const entry = inspirationOf(findDesignTemplate('ember-route')!);
+    const read = JSON.parse(JSON.stringify(entry)) as typeof entry;
+    assert.deepEqual(read.heroImage, entry.heroImage);
+  });
+
+  it('adds no hero image line for a design without one', () => {
+    const entry = inspirationOf(findDesignTemplate('tallyroot')!);
+    assert.equal(entry.heroImage, undefined);
+    assert.ok(!catalogInspirationGuidance([entry])!.includes('Hero image:'));
+  });
+});

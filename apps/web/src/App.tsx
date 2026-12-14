@@ -393,6 +393,10 @@ function Builder() {
               onGalleryColorsChange={(edits) => session.setGalleryColors(edits)}
               referenceUrl={state.referenceUrl}
               onReferenceUrlChange={(value) => session.setReferenceUrl(value)}
+              referenceImages={state.referenceImages}
+              onReferenceImagesChange={(list, from) =>
+                session.setReferenceImages(list, from)
+              }
               onCancel={() => void session.cancel()}
               onCancelExplore={() => session.cancelExplore()}
               onModelChange={(model) => {
@@ -431,8 +435,8 @@ function Builder() {
             setPending((current) => [...current, { pick, revision }].slice(-5));
           }}
           hidden={onPage}
-          onCheckpointRestored={(projectId, snapshot) =>
-            session.adoptCheckpoint(projectId, snapshot)
+          onCheckpointRestored={(projectId, snapshot, kind) =>
+            session.adoptCheckpoint(projectId, snapshot, kind)
           }
           // Held the way opening a project holds it: a build sent while a
           // restore is on its way would start from the code being replaced.

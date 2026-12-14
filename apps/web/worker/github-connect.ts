@@ -64,7 +64,7 @@ export function githubOAuthCredentials(
   return { clientId, clientSecret };
 }
 
-function base64Url(bytes: Uint8Array): string {
+export function base64Url(bytes: Uint8Array): string {
   let binary = '';
   for (const byte of bytes) binary += String.fromCharCode(byte);
   return btoa(binary)
@@ -83,7 +83,10 @@ function fromBase64Url(value: string): Uint8Array | null {
   }
 }
 
-async function hmac(secret: string, message: string): Promise<Uint8Array> {
+export async function hmac(
+  secret: string,
+  message: string,
+): Promise<Uint8Array> {
   const key = await crypto.subtle.importKey(
     'raw',
     new TextEncoder().encode(secret),
@@ -137,10 +140,11 @@ export async function signState(
  * Signed rather than stored, for both the `state` above and the ticket
  * below: neither needs a table, neither needs sweeping, and the thing they
  * both are is a short-lived statement by this Worker about something it has
- * already checked.
+ * already checked. Connect Supabase signs its `state` the same way, with
+ * its own client secret (`supabase-connect.ts`).
  */
-async function signPayload(
-  credentials: GitHubOAuthCredentials,
+export async function signPayload(
+  credentials: Pick<GitHubOAuthCredentials, 'clientSecret'>,
   fields: Record<string, unknown>,
   now: number,
 ): Promise<string> {
@@ -151,8 +155,8 @@ async function signPayload(
   return `${payload}.${signature}`;
 }
 
-async function verifyPayload(
-  credentials: GitHubOAuthCredentials,
+export async function verifyPayload(
+  credentials: Pick<GitHubOAuthCredentials, 'clientSecret'>,
   token: string,
   now: number,
   lifetimeMs: number,

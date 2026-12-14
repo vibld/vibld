@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 
 import {
   PRESET_MOODS,
+  RETIRED_STYLE_PRESETS,
   STYLE_MOODS,
   STYLE_PRESETS,
   suggestStyles,
@@ -36,6 +37,9 @@ import type {
  * one, and the styles whose moods the request names ("calm", "premium")
  * are marked as suggestions. A suggestion is only a mark: nothing is picked
  * for the person, and a build with no style chosen is unchanged.
+ *
+ * A retired preset (D255) gets no chip, unless the project already chose
+ * it: then its chip stays, so it can be seen and cleared.
  */
 const TREATMENTS = STYLE_PRESETS.filter((preset) => !preset.tokens);
 const SYSTEMS = STYLE_PRESETS.filter((preset) => preset.tokens);
@@ -57,9 +61,9 @@ export function StylePicker({
   const chosen = STYLE_PRESETS.find((preset) => preset.id === value) ?? null;
   // The chosen style stays visible under any mood, so it can be cleared.
   const shown = (preset: StylePreset) =>
-    mood === null ||
     preset.id === value ||
-    PRESET_MOODS[preset.id].includes(mood);
+    (!RETIRED_STYLE_PRESETS.has(preset.id) &&
+      (mood === null || PRESET_MOODS[preset.id].includes(mood)));
   const row = (label: string, presets: readonly StylePreset[]) => {
     const visible = presets.filter(shown);
     if (visible.length === 0) return null;

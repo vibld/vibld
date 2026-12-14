@@ -88,6 +88,8 @@ interface R2Bucket {
     body: ReadableStream<Uint8Array>;
     text(): Promise<string>;
     arrayBuffer(): Promise<ArrayBuffer>;
+    /** The type a reference screenshot was stored as (D251). */
+    httpMetadata?: { contentType?: string };
   } | null>;
   /** An object's size without its bytes, for a HEAD request. */
   head(key: string): Promise<{ size: number } | null>;
@@ -109,11 +111,13 @@ interface R2Bucket {
    * Keys under a prefix, a page at a time. Only deletion lists: the account
    * purge, to find an account's snapshots and media without a row naming
    * each one, and deleting one project, to find everything under its
-   * prefix (`storage-purge.ts`).
+   * prefix (`storage-purge.ts`), and the sweep of reference screenshots
+   * no build used, which reads when each was uploaded (D251).
    */
-  list(options: { prefix: string; limit?: number }): Promise<{
-    objects: { key: string }[];
+  list(options: { prefix: string; limit?: number; cursor?: string }): Promise<{
+    objects: { key: string; uploaded: Date }[];
     truncated: boolean;
+    cursor?: string;
   }>;
 }
 

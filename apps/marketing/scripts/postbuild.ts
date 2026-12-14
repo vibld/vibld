@@ -38,6 +38,7 @@ import {
 } from '../app/site.ts';
 import { USE_CASES } from '../app/use-cases.ts';
 import { TEMPLATE_CATALOG_PATH } from '../app/webmcp.ts';
+import { isDemoPage } from '../worker/demo-pages.ts';
 import { markdownPath } from '../worker/markdown.ts';
 import { toMarkdown } from './markdown.ts';
 import { zip } from './zip.ts';
@@ -61,6 +62,7 @@ function plans(): Plans {
     signupCredit: worker('signup-credit.ts'),
     stripeClient: worker('stripe-client.ts'),
     modelAccess: worker('model-access.ts'),
+    eventPass: worker('event-pass.ts'),
   });
 }
 
@@ -81,17 +83,25 @@ function sourcesFor(path: string): string[] {
       ? 'routes/home.tsx'
       : path.startsWith('/use-cases/')
         ? 'routes/use-case.tsx'
-        : gallery
-          ? 'routes/templates.tsx'
-          : path.startsWith('/templates/')
-            ? 'routes/template.tsx'
-            : path === '/styles/gallery'
-              ? 'routes/style-gallery.tsx'
-              : path.startsWith('/styles/gallery/')
-                ? 'routes/style.tsx'
-                : ['/legal', '/docs', '/use-cases'].includes(path)
-                  ? `routes/${path.slice(1)}.index.tsx`
-                  : `routes/${path.slice(1).replace(/\//g, '.')}.tsx`;
+        : path.startsWith('/compare/')
+          ? 'routes/compare.tsx'
+          : path === '/for'
+            ? 'routes/niches.index.tsx'
+            : path.startsWith('/for/')
+              ? 'routes/niche.tsx'
+              : gallery
+                ? 'routes/templates.tsx'
+                : path.startsWith('/templates/')
+                  ? 'routes/template.tsx'
+                  : path === '/styles/gallery'
+                    ? 'routes/style-gallery.tsx'
+                    : path.startsWith('/styles/gallery/')
+                      ? 'routes/style.tsx'
+                      : ['/legal', '/docs', '/use-cases', '/compare'].includes(
+                            path,
+                          )
+                        ? `routes/${path.slice(1)}.index.tsx`
+                        : `routes/${path.slice(1).replace(/\//g, '.')}.tsx`;
   const data: Record<string, string[]> = {
     '/': ['answers.ts'],
     '/pricing': [
@@ -103,6 +113,7 @@ function sourcesFor(path: string): string[] {
     '/examples': ['examples.ts', '../../../examples/catalogue.json'],
     '/showcase': ['../../../packages/ai/src/showcase.ts'],
     '/roadmap': ['roadmap.ts'],
+    '/compare': ['competitors.ts'],
   };
   // Every template page and the two galleries read the generated catalog.
   const catalog = '../../../packages/ai/data/design-templates.ts';
@@ -110,13 +121,27 @@ function sourcesFor(path: string): string[] {
   const styles = '../../../packages/ai/data/style-gallery.json';
   const extra = path.startsWith('/use-cases/')
     ? ['use-cases.ts']
-    : gallery
-      ? [catalog, '../../../packages/ai/src/design-categories.ts', styles]
-      : path.startsWith('/templates') || path === '/inspiration'
-        ? [catalog]
-        : path.startsWith('/styles/gallery')
-          ? [styles]
-          : (data[path] ?? []);
+    : path === '/for'
+      ? ['niches.ts']
+      : path.startsWith('/for/')
+        ? ['niches.ts', catalog, '../../../packages/ai/data/niche-sites.ts']
+        : path.startsWith('/compare/')
+          ? [
+              'competitors.ts',
+              'comparisons.ts',
+              // vibld's column reads the plans, as /pricing does.
+              '../../web/worker/entitlement.ts',
+              '../../web/worker/signup-credit.ts',
+              '../../web/worker/stripe-client.ts',
+              '../../web/worker/model-access.ts',
+            ]
+          : gallery
+            ? [catalog, '../../../packages/ai/src/design-categories.ts', styles]
+            : path.startsWith('/templates') || path === '/inspiration'
+              ? [catalog]
+              : path.startsWith('/styles/gallery')
+                ? [styles]
+                : (data[path] ?? []);
   const files = [module, ...extra].map((file) => join(APP, file));
   for (const file of files) {
     if (!existsSync(file)) {
@@ -522,9 +547,10 @@ function markdownPages(): void {
   let written = 0;
   for (const file of walk(CLIENT)) {
     const pathname = `/${relative(CLIENT, dirname(file)).split(sep).join('/')}`;
-    // A layer's reference page demonstrates a made-up product (D101); the
-    // Worker keeps it out of search, and it is not a page about vibld.
-    if (pathname === '/layers' || pathname.startsWith('/layers/')) continue;
+    // A layer's reference page or a template's figure demonstrates a
+    // made-up business (D101, D247); the Worker keeps it out of search, and
+    // it is not a page about vibld.
+    if (isDemoPage(pathname)) continue;
     const markdown = toMarkdown(readFileSync(file, 'utf8'), absolute(pathname));
     if (markdown === null) continue;
     const target = join(CLIENT, markdownPath(pathname).slice(1));

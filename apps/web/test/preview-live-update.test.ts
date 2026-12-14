@@ -10,6 +10,7 @@ import type { ServiceBinding } from '../worker/preview-client.ts';
 import {
   DEFAULT_LIMITS,
   MAX_PREVIEW_REVISION_CHARS,
+  parsePreviewProject,
   parsePreviewRevision,
 } from '../worker/request-guard.ts';
 import {
@@ -328,6 +329,19 @@ describe('the revision a preview request names', () => {
       'r1\nr2',
     ]) {
       assert.equal(parsePreviewRevision({ revision }, false).ok, false);
+    }
+  });
+});
+
+describe("a preview request's project (D193)", () => {
+  it('is optional, and checked for shape where given', () => {
+    assert.deepEqual(parsePreviewProject({}), { ok: true, value: null });
+    assert.deepEqual(parsePreviewProject({ projectId: 'p-1' }), {
+      ok: true,
+      value: 'p-1',
+    });
+    for (const projectId of ['', 7, 'a/b', 'x'.repeat(200)]) {
+      assert.equal(parsePreviewProject({ projectId }).ok, false);
     }
   });
 });

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { STYLE_PRESETS } from '@vibld/ai/style-presets';
+import { LISTED_STYLE_PRESETS } from '@vibld/ai/style-presets';
 
 import {
   ROADMAP_GROUPS,
@@ -129,13 +129,13 @@ describe('the roadmap data', () => {
     }
   });
 
-  it('counts the style presets the builder actually has', () => {
+  it('counts the style presets the builder offers', () => {
     // The one number in the list. A preset added to the builder without this
     // changing would make a shipped claim false by understating it.
     const item = ROADMAP_ITEMS.find((each) => each.id === 'style-presets');
     assert.equal(
       item?.title,
-      `${approxCount(STYLE_PRESETS.length)} style presets`,
+      `${approxCount(LISTED_STYLE_PRESETS.length)} style presets`,
     );
   });
 });

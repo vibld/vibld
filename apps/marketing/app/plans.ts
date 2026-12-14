@@ -27,6 +27,8 @@ export interface PlanSources {
   stripeClient: string;
   /** The text of `apps/web/worker/model-access.ts`. */
   modelAccess: string;
+  /** The text of `apps/web/worker/event-pass.ts`. */
+  eventPass: string;
 }
 
 export interface Plan {
@@ -57,6 +59,11 @@ export interface Plans {
   signupRequiresCard: boolean;
   /** A one-time top-up: what it costs and the model spend it adds. */
   topup: { priceCents: number; creditCents: number };
+  /**
+   * The Event pass (D297, D298): one project, bought once, for `months`,
+   * with the model spend it adds.
+   */
+  eventPass: { priceCents: number; creditCents: number; months: number };
   /**
    * What the Free plan is held to (D66, D98b): the model ids it builds with,
    * from `TIER_MODELS` in model-access.ts, and how many active projects it
@@ -175,6 +182,19 @@ export function readPlans(sources: PlanSources): Plans {
         s,
         /TOPUP_CREDIT_USD_CENTS\s*=\s*([\d_]+)/,
         'the top-up credit',
+      ),
+    },
+    eventPass: {
+      priceCents: price(s, 'eventPass'),
+      creditCents: find(
+        sources.eventPass,
+        /EVENT_PASS_CREDIT_USD_CENTS\s*=\s*([\d_]+)/,
+        'the Event pass credit',
+      ),
+      months: find(
+        sources.eventPass,
+        /EVENT_PASS_MONTHS\s*=\s*([\d_]+)/,
+        'the Event pass length',
       ),
     },
     free: { modelIds, activeProjects },

@@ -1,5 +1,9 @@
-import { parseTranscript } from '@vibld/core';
-import type { ProjectSnapshot, TranscriptTurn } from '@vibld/core';
+import { isSiteAccessMode, parseTranscript } from '@vibld/core';
+import type {
+  ProjectSnapshot,
+  SiteAccessMode,
+  TranscriptTurn,
+} from '@vibld/core';
 import { sanitizeStyleDna } from '@vibld/ai/style-dna';
 import type { StyleDna } from '@vibld/ai/style-dna';
 import { isStyleColorEdits, isStyleGalleryId } from '@vibld/ai/style-gallery';
@@ -91,6 +95,35 @@ export interface ProjectRecord {
   site: ProjectSite | null;
   /** What search engines and link previews are told about it (D194). */
   seo: ProjectSeo;
+  /**
+   * Whether its published site shows the "Built with vibld" badge (D237,
+   * `0058_project_badge.sql`). On unless the owner switched it off.
+   */
+  badge: boolean;
+  /**
+   * Whether its published site's registry links carry vibld's affiliate
+   * tags (D292, D263, `0063_project_affiliate.sql`). On unless the owner
+   * switched them off.
+   */
+  affiliate: boolean;
+  /** Who may open its published site (D196, D295, `0060_site_access.sql`). */
+  access: ProjectAccess;
+  /** When its Event pass ends (D297), or null for none in force. */
+  eventPassEndsAt: string | null;
+}
+
+/**
+ * Who may open a project's published site, with the secrets apps/publish
+ * checks visitors against. The hash and the key never leave the Worker
+ * as they are: the builder is told whether a password is set, and the
+ * link the key makes (`projectView`).
+ */
+export interface ProjectAccess {
+  mode: SiteAccessMode;
+  /** PBKDF2 (`hashSitePassword`), or null for none set. */
+  passwordHash: string | null;
+  /** The private link's key, or null for none made yet. */
+  linkKey: string | null;
 }
 
 /**
@@ -165,6 +198,12 @@ interface ProjectRow {
   seo_description: string | null;
   seo_image: string | null;
   seo_noindex: number;
+  badge_hidden: number;
+  affiliate_off: number;
+  site_access: string | null;
+  site_password_hash: string | null;
+  site_link_key: string | null;
+  pass_ends_at: string | null;
 }
 
 /**
@@ -185,7 +224,12 @@ const SELECT = `SELECT p.id, p.user_id, p.name, p.archived_at, p.created_at,
        p.style_gallery_colors, p.transcript_key,
        p.transcript_turns, p.version, p.version_writer, p.share_token,
        p.shared_at, p.share_held_at, p.seo_title, p.seo_description,
-       p.seo_image, p.seo_noindex,
+       p.seo_image, p.seo_noindex, p.badge_hidden, p.affiliate_off, p.site_access,
+       p.site_password_hash, p.site_link_key,
+       (SELECT MAX(pass.ends_at) FROM project_passes AS pass
+         WHERE pass.project_id = p.id AND pass.revoked_at IS NULL
+           AND pass.ends_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+         AS pass_ends_at,
        g.accepted_revision,
        MAX(p.updated_at, COALESCE(g.updated_at, p.updated_at)) AS edited_at,
        s.slug AS site_slug, s.unpublished_at AS site_unpublished_at,
@@ -265,6 +309,14 @@ function recordOf(row: ProjectRow): ProjectRecord {
       image: row.seo_image,
       indexing: row.seo_noindex === 0,
     },
+    badge: row.badge_hidden === 0,
+    affiliate: row.affiliate_off === 0,
+    access: {
+      mode: isSiteAccessMode(row.site_access) ? row.site_access : 'public',
+      passwordHash: row.site_password_hash,
+      linkKey: row.site_link_key,
+    },
+    eventPassEndsAt: row.pass_ends_at,
   };
 }
 
@@ -357,6 +409,9 @@ export const PROJECT_ROW_DELETIONS: readonly string[] = [
   `DELETE FROM generation_projects WHERE id = ?1`,
   `DELETE FROM github_project_bindings WHERE project_id = ?1`,
   `DELETE FROM site_publishes WHERE project_id = ?1`,
+  `DELETE FROM project_keys WHERE project_id = ?1`,
+  `DELETE FROM form_submissions WHERE project_id = ?1`,
+  `DELETE FROM payment_items WHERE project_id = ?1`,
   `DELETE FROM projects WHERE id = ?1`,
 ];
 
@@ -372,6 +427,29 @@ export interface RunStageRow {
   created_at: string;
   updated_at: string;
   accepted_revision: string | null;
+}
+
+/**
+ * The account's projects that count toward its active-project limit, as
+ * SQL, for the account bound at `?{n}`: those not archived, except one with
+ * an Event pass in force (D297), which is paid for on its own. Read in the
+ * statement that writes, so the limit is still checked where it is applied.
+ */
+function countedActiveSql(userParam: number): string {
+  return `(SELECT COUNT(*) FROM projects AS counted
+            WHERE counted.user_id = ?${userParam}
+              AND counted.archived_at IS NULL
+              AND NOT ${passInForceSql('counted.id')})`;
+}
+
+/** Whether the project `projectId` names has an Event pass in force now. */
+function passInForceSql(projectId: string): string {
+  return `EXISTS (
+            SELECT 1 FROM project_passes AS pass
+             WHERE pass.project_id = ${projectId}
+               AND pass.revoked_at IS NULL
+               AND pass.starts_at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+               AND pass.ends_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`;
 }
 
 /** A limit, or `null` for none: `ACTIVE_PROJECT_LIMIT` in `entitlement.ts`. */
@@ -420,13 +498,13 @@ export class ProjectStore {
     return row ? recordOf(row) : null;
   }
 
-  /** How many projects this account has that are not archived. */
+  /**
+   * How many projects this account has that count toward its limit: not
+   * archived, and without an Event pass in force (D297).
+   */
   async activeCount(userId: string): Promise<number> {
     const row = await this.#db
-      .prepare(
-        `SELECT COUNT(*) AS n FROM projects
-          WHERE user_id = ?1 AND archived_at IS NULL`,
-      )
+      .prepare(`SELECT ${countedActiveSql(1)} AS n`)
       .bind(userId)
       .first<{ n: number }>();
     return row?.n ?? 0;
@@ -458,9 +536,7 @@ export class ProjectStore {
             style_preset, reference_url, model, knowledge, style_dna,
             style_gallery, style_gallery_colors)
          SELECT ?1, ?2, ?3, ?4, ?4, ?4, ?5, ?6, ?7, ?8, ?9, ?11, ?12
-          WHERE ?10 IS NULL
-             OR (SELECT COUNT(*) FROM projects
-                  WHERE user_id = ?2 AND archived_at IS NULL) < ?10`,
+          WHERE ?10 IS NULL OR ${countedActiveSql(2)} < ?10`,
       )
       .bind(
         project.id,
@@ -536,6 +612,68 @@ export class ProjectStore {
       .run();
   }
 
+  /** Tag its site's registry links with vibld's affiliate tags, or not (D263). */
+  async saveAffiliate(
+    userId: string,
+    id: string,
+    affiliate: boolean,
+    now: string,
+  ): Promise<void> {
+    await this.#db
+      .prepare(
+        `UPDATE projects SET updated_at = ?3, affiliate_off = ?4
+          WHERE id = ?1 AND user_id = ?2`,
+      )
+      .bind(id, userId, now, affiliate ? 0 : 1)
+      .run();
+  }
+
+  /** Show or hide the "Built with vibld" badge on its site (D237). */
+  async saveBadge(
+    userId: string,
+    id: string,
+    badge: boolean,
+    now: string,
+  ): Promise<void> {
+    await this.#db
+      .prepare(
+        `UPDATE projects SET updated_at = ?3, badge_hidden = ?4
+          WHERE id = ?1 AND user_id = ?2`,
+      )
+      .bind(id, userId, now, badge ? 0 : 1)
+      .run();
+  }
+
+  /**
+   * Who may open its site (D295). Each field left out is kept, so a new
+   * password does not change the mode and switching mode keeps both
+   * secrets.
+   */
+  async saveAccess(
+    userId: string,
+    id: string,
+    access: Partial<ProjectAccess>,
+    now: string,
+  ): Promise<void> {
+    await this.#db
+      .prepare(
+        `UPDATE projects SET updated_at = ?3,
+                site_access = COALESCE(?4, site_access),
+                site_password_hash = COALESCE(?5, site_password_hash),
+                site_link_key = COALESCE(?6, site_link_key)
+          WHERE id = ?1 AND user_id = ?2`,
+      )
+      .bind(
+        id,
+        userId,
+        now,
+        access.mode ?? null,
+        access.passwordHash ?? null,
+        access.linkKey ?? null,
+      )
+      .run();
+  }
+
   /** Hide a project without deleting it. Archiving is never limited. */
   async archive(userId: string, id: string, now: string): Promise<void> {
     await this.#db
@@ -550,7 +688,9 @@ export class ProjectStore {
 
   /**
    * Bring an archived project back, unless that would take the account past
-   * `limit`. Checked inside the UPDATE, for the reason `create` gives.
+   * `limit`. Checked inside the UPDATE, for the reason `create` gives. A
+   * project with an Event pass in force is not counted, so it always comes
+   * back.
    *
    * An already active project is `unarchived`: the state asked for is the
    * state it is in, and a second click must not read as a refusal.
@@ -565,9 +705,8 @@ export class ProjectStore {
       .prepare(
         `UPDATE projects SET archived_at = NULL, updated_at = ?3
           WHERE id = ?1 AND user_id = ?2 AND archived_at IS NOT NULL
-            AND (?4 IS NULL
-                 OR (SELECT COUNT(*) FROM projects
-                      WHERE user_id = ?2 AND archived_at IS NULL) < ?4)`,
+            AND (?4 IS NULL OR ${countedActiveSql(2)} < ?4
+                 OR ${passInForceSql('?1')})`,
       )
       .bind(id, userId, now, limit)
       .run();

@@ -105,6 +105,8 @@ export function configuredProviders(
   };
 }
 
+export { supportsImageInput } from './reference-images.ts';
+
 /**
  * The provider a request will actually use.
  *

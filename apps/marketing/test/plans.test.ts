@@ -25,6 +25,7 @@ const sources = {
   signupCredit: readFileSync(join(WORKER, 'signup-credit.ts'), 'utf8'),
   stripeClient: readFileSync(join(WORKER, 'stripe-client.ts'), 'utf8'),
   modelAccess: readFileSync(join(WORKER, 'model-access.ts'), 'utf8'),
+  eventPass: readFileSync(join(WORKER, 'event-pass.ts'), 'utf8'),
 };
 const DECISIONS = readFileSync(join(ROOT, 'docs', 'decisions.md'), 'utf8');
 
@@ -129,6 +130,14 @@ describe('the plans the pricing page states', () => {
       priceCents: topupPrice,
       creditCents: topupSpend,
     });
+
+    // D297, D298.
+    const [passPrice, passSpend] = row('Event pass');
+    assert.deepEqual(readPlans(sources).eventPass, {
+      priceCents: passPrice,
+      creditCents: passSpend,
+      months: 12,
+    });
   });
 
   it('says what the guide says, figure for figure', () => {
@@ -210,6 +219,7 @@ describe('the plans the pricing page states', () => {
         signupCredit: '',
         stripeClient: '',
         modelAccess: '',
+        eventPass: '',
       }),
     );
     assert.throws(() =>

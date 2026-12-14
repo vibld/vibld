@@ -54,6 +54,9 @@ export const PASSED = {
     'VIBLD_GITHUB_CLIENT_ID',
     'VIBLD_GITHUB_CLIENT_SECRET',
     'VIBLD_GITHUB_WEBHOOK_SECRET',
+    // Your own Supabase OAuth app, for Connect Supabase (D193).
+    'SUPABASE_OAUTH_CLIENT_ID',
+    'SUPABASE_OAUTH_CLIENT_SECRET',
   ],
   preview: [],
   publish: [],

@@ -5,6 +5,7 @@ import {
   pathOf,
   record,
 } from './analytics.ts';
+import { curatedRedirect } from '@vibld/ai/catalog-curation';
 import { secured } from '@vibld/security-headers';
 import {
   apiCatalogResponse,
@@ -13,6 +14,7 @@ import {
   isAuthorizationMetadataPath,
   withHomeLinks,
 } from './agent-discovery.ts';
+import { isDemoPage } from './demo-pages.ts';
 import { markdownFor, varyByAccept } from './markdown.ts';
 import {
   handleRoadmapVote,
@@ -127,6 +129,20 @@ async function route(request: Request, env: Env): Promise<Response> {
     });
   }
 
+  // A style or design the catalog no longer lists (D253, D254): its page
+  // is not built any more, so its old address goes to the nearest one that
+  // is.
+  const curated =
+    request.method === 'GET' || request.method === 'HEAD'
+      ? curatedRedirect(url.pathname)
+      : null;
+  if (curated) {
+    return new Response(null, {
+      status: 301,
+      headers: { location: new URL(curated, url).toString() },
+    });
+  }
+
   // The builder API's catalog (worker/agent-discovery.ts, D186).
   if (url.pathname === API_CATALOG_PATH) {
     return apiCatalogResponse(request);
@@ -187,20 +203,11 @@ async function route(request: Request, env: Env): Promise<Response> {
         ),
       ),
     );
-    return env.VIBLD_NOINDEX === '1' || isLayerDemo(url.pathname)
+    return env.VIBLD_NOINDEX === '1' || isDemoPage(url.pathname)
       ? noindex(response)
       : response;
   }
   return new Response('Not found', { status: 404 });
-}
-
-/**
- * A layer's reference page (app/layers.ts, D101): a demonstration of a
- * made-up product, served as it is, so it says nothing about vibld and is
- * kept out of search results. Its page on /templates is indexed as usual.
- */
-export function isLayerDemo(pathname: string): boolean {
-  return pathname === '/layers' || pathname.startsWith('/layers/');
 }
 
 /**

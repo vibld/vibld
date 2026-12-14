@@ -7,7 +7,10 @@ import {
 import { DESIGN_TEMPLATE_INDEX } from '@vibld/ai/design-template-index';
 import { STYLE_GALLERY_INDEX } from '@vibld/ai/style-gallery-index';
 
+import { COMPETITORS } from './competitors';
+import { FIGURE_TEMPLATES } from './figures';
 import { LAYERS } from './layers';
+import { NICHES } from './niches';
 import { STYLE_CARD_PATHS } from './style-cards';
 import { USE_CASES } from './use-cases';
 
@@ -36,6 +39,21 @@ export default [
   ...USE_CASES.map((useCase) =>
     route(`use-cases/${useCase.slug}`, 'routes/use-case.tsx', {
       id: `use-case-${useCase.slug}`,
+    }),
+  ),
+  route('for', 'routes/niches.index.tsx'),
+  // One path per niche (D285), for the same reason as the use cases above.
+  ...NICHES.map((niche) =>
+    route(`for/${niche.slug}`, 'routes/niche.tsx', {
+      id: `niche-${niche.slug}`,
+    }),
+  ),
+  route('compare', 'routes/compare.index.tsx'),
+  // One path per builder compared (D214), for the same reason as the use
+  // cases above.
+  ...COMPETITORS.map((competitor) =>
+    route(`compare/${competitor.slug}`, 'routes/compare.tsx', {
+      id: `compare-${competitor.slug}`,
     }),
   ),
   route('styles', 'routes/styles.tsx'),
@@ -78,6 +96,11 @@ export default [
       id: `layer-${layer.slug}`,
     }),
   ),
+  ...FIGURE_TEMPLATES.map((figure) =>
+    route(`templates/${figure.slug}`, 'routes/figure.tsx', {
+      id: `figure-${figure.slug}`,
+    }),
+  ),
   route('inspiration', 'routes/inspiration.tsx'),
   route('examples', 'routes/examples.tsx'),
   route('showcase', 'routes/showcase.tsx'),
@@ -87,6 +110,7 @@ export default [
   route('docs/the-builder', 'routes/docs.the-builder.tsx'),
   route('docs/running-your-project', 'routes/docs.running-your-project.tsx'),
   route('docs/taking-your-code', 'routes/docs.taking-your-code.tsx'),
+  route('docs/data-portability', 'routes/docs.data-portability.tsx'),
   route('docs/credits-and-plans', 'routes/docs.credits-and-plans.tsx'),
   route('docs/api', 'routes/docs.api.tsx'),
   route('docs/assistants', 'routes/docs.assistants.tsx'),

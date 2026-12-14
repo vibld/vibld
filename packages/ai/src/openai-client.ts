@@ -277,6 +277,18 @@ export function createOpenaiPlanClient(
       // matching prefix without being told where it ends.
       const userText = (request.cachePrefix ?? '') + request.prompt;
       request.onPromptChars?.(request.system.length + userText.length);
+      // Reference screenshots (D251) go first, as data URLs, then the text.
+      const images = request.images ?? [];
+      const userContent =
+        images.length > 0
+          ? [
+              ...images.map((image) => ({
+                type: 'input_image',
+                image_url: `data:${image.mediaType};base64,${image.data}`,
+              })),
+              { type: 'input_text', text: userText },
+            ]
+          : userText;
 
       const response = await doFetch(`${baseUrl}/responses`, {
         method: 'POST',
@@ -314,7 +326,7 @@ export function createOpenaiPlanClient(
           },
           input: [
             { role: 'system', content: request.system },
-            { role: 'user', content: userText },
+            { role: 'user', content: userContent },
           ],
         }),
         ...(request.signal ? { signal: request.signal } : {}),

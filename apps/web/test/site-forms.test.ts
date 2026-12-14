@@ -1,0 +1,468 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+
+import {
+  exportFileName,
+  formEmailText,
+  handleSiteForms,
+  sendFormEmails,
+} from '../worker/site-forms.ts';
+import type { SiteFormsEnv } from '../worker/site-forms.ts';
+import type { PrincipalGranted } from '../worker/principal.ts';
+import { SqliteD1Database } from './fakes/sqlite-d1.ts';
+import { schemaSql } from './fakes/schema.ts';
+
+/**
+ * The owner's side of the forms on a published site (D281): only the owner
+ * reads, exports, removes or stops the email about responses, and the
+ * minute's sweep emails each project once with what came in.
+ */
+
+const ORIGIN = 'https://app.example.com';
+const NOW = new Date('2026-10-27T12:00:00.000Z');
+
+async function world(overrides: Partial<SiteFormsEnv> = {}) {
+  const db = new SqliteD1Database(schemaSql());
+  for (const [id, user, name] of [
+    ['p1', 'alice', 'Grace Church'],
+    ['bobs', 'bob', 'Bob'],
+  ] as const) {
+    await db
+      .prepare(
+        `INSERT INTO projects
+           (id, user_id, name, created_at, updated_at, last_opened_at)
+         VALUES (?1, ?2, ?3, 'now', 'now', 'now')`,
+      )
+      .bind(id, user, name)
+      .run();
+  }
+  const add = async (
+    id: string,
+    project: string,
+    form: string,
+    data: Record<string, unknown>,
+    createdAt: string,
+  ) =>
+    db
+      .prepare(
+        `INSERT INTO form_submissions (id, project_id, form, data, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5)`,
+      )
+      .bind(id, project, form, JSON.stringify(data), createdAt)
+      .run();
+  const env: SiteFormsEnv = { DB: db as unknown as D1Database, ...overrides };
+  const call = async (
+    user: string,
+    method: string,
+    path: string,
+    body?: unknown,
+  ) => {
+    const response = await handleSiteForms(
+      new Request(`${ORIGIN}${path}`, {
+        method,
+        headers: {
+          origin: ORIGIN,
+          ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      }),
+      env,
+      {
+        resolvePrincipal: async () =>
+          ({ denied: null, principal: { userId: user } }) as PrincipalGranted,
+      },
+    );
+    return response;
+  };
+  return { db, env, add, call };
+}
+
+describe('the forms inbox (D281)', () => {
+  it('lists forms and responses newest first, in pages, to the owner only', async () => {
+    const { add, call } = await world();
+    await add(
+      'a',
+      'p1',
+      'volunteer',
+      { name: 'Ada' },
+      '2026-10-27T10:00:00.000Z',
+    );
+    await add(
+      'b',
+      'p1',
+      'volunteer',
+      { name: 'Bo' },
+      '2026-10-27T11:00:00.000Z',
+    );
+    await add('c', 'p1', 'contact', { msg: 'Hi' }, '2026-10-27T09:00:00.000Z');
+    await add('z', 'bobs', 'contact', { msg: 'x' }, '2026-10-27T09:00:00.000Z');
+
+    const first = await call('alice', 'GET', '/api/projects/p1/forms?limit=2');
+    assert.equal(first.status, 200);
+    const page = (await first.json()) as Record<string, any>;
+    assert.equal(page.email, true);
+    assert.deepEqual(page.forms, [
+      { name: 'volunteer', count: 2, lastAt: '2026-10-27T11:00:00.000Z' },
+      { name: 'contact', count: 1, lastAt: '2026-10-27T09:00:00.000Z' },
+    ]);
+    assert.deepEqual(
+      page.submissions.map((s: { id: string }) => s.id),
+      ['b', 'a'],
+    );
+    assert.deepEqual(page.submissions[0].data, { name: 'Bo' });
+    const second = (await (
+      await call(
+        'alice',
+        'GET',
+        `/api/projects/p1/forms?limit=2&before=${encodeURIComponent(page.next)}`,
+      )
+    ).json()) as Record<string, any>;
+    assert.deepEqual(
+      second.submissions.map((s: { id: string }) => s.id),
+      ['c'],
+    );
+    assert.equal(second.next, null);
+
+    const one = (await (
+      await call('alice', 'GET', '/api/projects/p1/forms?form=contact')
+    ).json()) as Record<string, any>;
+    assert.deepEqual(
+      one.submissions.map((s: { id: string }) => s.id),
+      ['c'],
+    );
+
+    assert.equal(
+      (await call('bob', 'GET', '/api/projects/p1/forms')).status,
+      404,
+    );
+    assert.equal(
+      (await call('alice', 'GET', '/api/projects/p1/forms?form=Bad Name'))
+        .status,
+      400,
+    );
+  });
+
+  it('exports CSV and JSON as downloads', async () => {
+    const { add, call } = await world();
+    await add(
+      'a',
+      'p1',
+      'rsvp',
+      { name: 'Ada', days: ['Sat', 'Sun'] },
+      '2026-10-27T10:00:00.000Z',
+    );
+    const csv = await call('alice', 'GET', '/api/projects/p1/forms/export');
+    assert.equal(csv.status, 200);
+    assert.match(csv.headers.get('content-type')!, /text\/csv/);
+    assert.equal(
+      csv.headers.get('content-disposition'),
+      'attachment; filename="grace-church-responses.csv"',
+    );
+    assert.equal(
+      await csv.text(),
+      '"submitted_at","form","name","days"\r\n"2026-10-27T10:00:00.000Z","rsvp","Ada","Sat; Sun"\r\n',
+    );
+    const asJson = await call(
+      'alice',
+      'GET',
+      '/api/projects/p1/forms/export?format=json&form=rsvp',
+    );
+    const body = (await asJson.json()) as { responses: { id: string }[] };
+    assert.deepEqual(
+      body.responses.map((r) => r.id),
+      ['a'],
+    );
+    assert.equal(
+      (await call('alice', 'GET', '/api/projects/p1/forms/export?format=xml'))
+        .status,
+      400,
+    );
+    assert.equal(
+      (await call('bob', 'GET', '/api/projects/p1/forms/export')).status,
+      404,
+    );
+    assert.equal(
+      (await call('alice', 'DELETE', '/api/projects/p1/forms/export')).status,
+      405,
+    );
+  });
+
+  it('removes one response or a whole form, only the owner’s', async () => {
+    const { db, add, call } = await world();
+    await add('a', 'p1', 'rsvp', { n: '1' }, '2026-10-27T10:00:00.000Z');
+    await add('b', 'p1', 'rsvp', { n: '2' }, '2026-10-27T10:00:00.000Z');
+    await add('c', 'p1', 'contact', { n: '3' }, '2026-10-27T10:00:00.000Z');
+    await add('z', 'bobs', 'rsvp', { n: '4' }, '2026-10-27T10:00:00.000Z');
+    const ids = async () =>
+      (
+        await db.prepare('SELECT id FROM form_submissions ORDER BY id').all<{
+          id: string;
+        }>()
+      ).results.map((row) => row.id);
+    assert.equal(
+      (await call('alice', 'DELETE', '/api/projects/p1/forms?id=a')).status,
+      200,
+    );
+    assert.deepEqual(await ids(), ['b', 'c', 'z']);
+    assert.equal(
+      (await call('alice', 'DELETE', '/api/projects/p1/forms?form=rsvp'))
+        .status,
+      200,
+    );
+    assert.deepEqual(await ids(), ['c', 'z']);
+    assert.equal(
+      (await call('alice', 'DELETE', '/api/projects/p1/forms?id=z')).status,
+      200,
+    );
+    assert.deepEqual(await ids(), ['c', 'z']);
+    assert.equal(
+      (await call('alice', 'DELETE', '/api/projects/p1/forms')).status,
+      400,
+    );
+    assert.equal(
+      (await call('bob', 'DELETE', '/api/projects/p1/forms?id=c')).status,
+      404,
+    );
+  });
+
+  it('switches the email off and on', async () => {
+    const { call } = await world();
+    const off = await call('alice', 'PATCH', '/api/projects/p1/forms', {
+      email: false,
+    });
+    assert.deepEqual(await off.json(), { email: false });
+    const read = (await (
+      await call('alice', 'GET', '/api/projects/p1/forms')
+    ).json()) as {
+      email: boolean;
+    };
+    assert.equal(read.email, false);
+    assert.equal(
+      (await call('alice', 'PATCH', '/api/projects/p1/forms', { email: 'no' }))
+        .status,
+      400,
+    );
+    assert.equal(
+      (await call('bob', 'PATCH', '/api/projects/p1/forms', { email: true }))
+        .status,
+      404,
+    );
+  });
+
+  it('marks a quote request quoted, won or lost, and lists by status (D304)', async () => {
+    const { add, call } = await world();
+    await add('q1', 'p1', 'quote', { job: 'Roof' }, '2026-10-27T10:00:00.000Z');
+    await add(
+      'q2',
+      'p1',
+      'quote',
+      { job: 'Gutter' },
+      '2026-10-27T11:00:00.000Z',
+    );
+    await add('z', 'bobs', 'quote', { job: 'x' }, '2026-10-27T11:00:00.000Z');
+
+    const listed = (await (
+      await call('alice', 'GET', '/api/projects/p1/forms')
+    ).json()) as { submissions: { id: string; status: string }[] };
+    assert.deepEqual(
+      listed.submissions.map((s) => [s.id, s.status]),
+      [
+        ['q2', 'new'],
+        ['q1', 'new'],
+      ],
+    );
+
+    const won = await call('alice', 'PATCH', '/api/projects/p1/forms', {
+      id: 'q1',
+      status: 'won',
+    });
+    assert.deepEqual(await won.json(), { id: 'q1', status: 'won' });
+    const onlyWon = (await (
+      await call('alice', 'GET', '/api/projects/p1/forms?form=quote&status=won')
+    ).json()) as { submissions: { id: string }[] };
+    assert.deepEqual(
+      onlyWon.submissions.map((s) => s.id),
+      ['q1'],
+    );
+    assert.equal(
+      await (
+        await call('alice', 'GET', '/api/projects/p1/forms/export')
+      ).text(),
+      '"submitted_at","form","status","job"\r\n' +
+        '"2026-10-27T10:00:00.000Z","quote","won","Roof"\r\n' +
+        '"2026-10-27T11:00:00.000Z","quote","new","Gutter"\r\n',
+    );
+
+    for (const body of [
+      { id: 'q1', status: 'maybe' },
+      { id: 7, status: 'won' },
+      { status: 'won' },
+    ]) {
+      assert.equal(
+        (await call('alice', 'PATCH', '/api/projects/p1/forms', body)).status,
+        400,
+      );
+    }
+    assert.equal(
+      (await call('alice', 'GET', '/api/projects/p1/forms?status=maybe'))
+        .status,
+      400,
+    );
+    // Another account's response, or none, is not found.
+    assert.equal(
+      (
+        await call('alice', 'PATCH', '/api/projects/p1/forms', {
+          id: 'z',
+          status: 'won',
+        })
+      ).status,
+      404,
+    );
+    assert.equal(
+      (
+        await call('bob', 'PATCH', '/api/projects/p1/forms', {
+          id: 'q2',
+          status: 'lost',
+        })
+      ).status,
+      404,
+    );
+  });
+
+  it('names an export after the project and form', () => {
+    assert.equal(
+      exportFileName('Grace Church!', null, 'csv'),
+      'grace-church-responses.csv',
+    );
+    assert.equal(exportFileName('A', 'rsvp', 'json'), 'a-rsvp-responses.json');
+    assert.equal(exportFileName('***', null, 'csv'), 'site-responses.csv');
+  });
+});
+
+describe('the email about new responses', () => {
+  function fakeFetch(resendStatus = 200) {
+    const sent: Record<string, any>[] = [];
+    const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.startsWith('https://api.clerk.com/v1/users/')) {
+        return Response.json({
+          primary_email_address_id: 'e1',
+          email_addresses: [{ id: 'e1', email_address: 'owner@example.com' }],
+        });
+      }
+      if (url === 'https://api.resend.com/emails') {
+        sent.push(JSON.parse(String(init?.body)));
+        return new Response('{}', { status: resendStatus });
+      }
+      throw new Error(`unexpected ${url}`);
+    }) as typeof fetch;
+    return { sent, fetchImpl };
+  }
+  const keys = { RESEND_API_KEY: 're_x', CLERK_SECRET_KEY: 'sk_x' };
+  const waiting = async (db: SqliteD1Database) =>
+    (
+      await db
+        .prepare(
+          'SELECT id FROM form_submissions WHERE notified_at IS NULL ORDER BY id',
+        )
+        .all<{ id: string }>()
+    ).results.map((row) => row.id);
+
+  it('sends one email per project and marks what it sent', async () => {
+    const { db, env, add } = await world(keys);
+    await add(
+      'a',
+      'p1',
+      'rsvp',
+      { name: 'Ada', email: 'ada@example.org' },
+      '2026-10-27T11:59:00.000Z',
+    );
+    await add('z', 'bobs', 'contact', { msg: 'x' }, '2026-10-27T11:58:00.000Z');
+    await add('old', 'p1', 'rsvp', { name: 'Old' }, '2026-10-25T11:00:00.000Z');
+    const { sent, fetchImpl } = fakeFetch();
+    const result = await sendFormEmails(env, {
+      fetch: fetchImpl,
+      now: () => NOW,
+    });
+    assert.deepEqual(result, { sent: 2, skipped: 1, failed: 0 });
+    const toAlice = sent.find((email) =>
+      email.subject.includes('Grace Church'),
+    )!;
+    assert.equal(toAlice.to, 'owner@example.com');
+    assert.equal(toAlice.subject, 'New response on Grace Church: rsvp');
+    assert.equal(toAlice.reply_to, 'ada@example.org');
+    assert.match(toAlice.text, /name: Ada/);
+    assert.match(toAlice.text, /https:\/\/app\.vibld\.com\/p\/p1\?tab=forms/);
+    assert.deepEqual(await waiting(db), []);
+    const again = await sendFormEmails(env, {
+      fetch: fetchImpl,
+      now: () => NOW,
+    });
+    assert.deepEqual(again, { sent: 0, skipped: 0, failed: 0 });
+  });
+
+  it('keeps a failed send for the next run', async () => {
+    const { db, env, add } = await world(keys);
+    await add('a', 'p1', 'rsvp', { name: 'Ada' }, '2026-10-27T11:59:00.000Z');
+    const { fetchImpl } = fakeFetch(500);
+    const result = await sendFormEmails(env, {
+      fetch: fetchImpl,
+      now: () => NOW,
+    });
+    assert.deepEqual(result, { sent: 0, skipped: 0, failed: 1 });
+    assert.deepEqual(await waiting(db), ['a']);
+    // Held back for a while, so other owners get their turn meanwhile.
+    const soon = await sendFormEmails(env, {
+      fetch: fetchImpl,
+      now: () => new Date(NOW.getTime() + 60_000),
+    });
+    assert.deepEqual(soon, { sent: 0, skipped: 0, failed: 0 });
+    const ok = fakeFetch();
+    const later = await sendFormEmails(env, {
+      fetch: ok.fetchImpl,
+      now: () => new Date(NOW.getTime() + 16 * 60_000),
+    });
+    assert.deepEqual(later, { sent: 1, skipped: 0, failed: 0 });
+    assert.deepEqual(await waiting(db), []);
+  });
+
+  it('sends nothing where the email is off or cannot be sent', async () => {
+    const { db, env, add, call } = await world(keys);
+    await call('alice', 'PATCH', '/api/projects/p1/forms', { email: false });
+    await add('a', 'p1', 'rsvp', { name: 'Ada' }, '2026-10-27T11:59:00.000Z');
+    const { sent, fetchImpl } = fakeFetch();
+    await sendFormEmails(env, { fetch: fetchImpl, now: () => NOW });
+    assert.equal(sent.length, 0);
+    assert.deepEqual(await waiting(db), []);
+
+    const bare = await world();
+    await bare.add(
+      'b',
+      'p1',
+      'rsvp',
+      { name: 'Bo' },
+      '2026-10-27T11:59:00.000Z',
+    );
+    const none = await sendFormEmails(bare.env, {
+      fetch: fetchImpl,
+      now: () => NOW,
+    });
+    assert.deepEqual(none, { sent: 0, skipped: 1, failed: 0 });
+  });
+
+  it('lists ten responses and counts the rest', () => {
+    const rows = Array.from({ length: 12 }, (_, i) => ({
+      id: String(i),
+      form: 'potluck',
+      createdAt: '2026-10-27T11:00:00.000Z',
+      slot: null,
+      status: 'new' as const,
+      data: { dish: `Dish ${i}` },
+    }));
+    const text = formEmailText('Grace Church', rows, 'https://x/');
+    assert.match(text, /^12 new responses on Grace Church\./);
+    assert.match(text, /dish: Dish 9/);
+    assert.doesNotMatch(text, /Dish 10/);
+    assert.match(text, /And 2 more\./);
+  });
+});

@@ -4,6 +4,7 @@
 @import './styles/miniature.css';
 @import './styles/template-preview.css';
 @import './styles/roadmap.css';
+@import './styles/anatomy.css';
 
 /* The `hidden` attribute hides an element even when a class gives it a
    display of its own (the template gallery's cards past the first page).

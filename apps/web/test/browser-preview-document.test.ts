@@ -411,6 +411,42 @@ describe("the page's request for its files", () => {
     );
   });
 
+  it('serves the files a public HTML page names inside that page (D246)', async () => {
+    const { parent, listeners, parsed, blobs } = boot([
+      { path: 'colorfigures/core.js', kind: 'public' },
+      { path: 'figures/kiosk.html', kind: 'public' },
+    ]);
+    listeners[0]!({
+      source: parent,
+      data: {
+        source: PREVIEW_MESSAGE.fromBuilder,
+        assets: [
+          {
+            path: 'colorfigures/core.js',
+            blob: new Blob(['mountFigure;'], { type: 'text/javascript' }),
+          },
+          {
+            path: 'figures/kiosk.html',
+            blob: new Blob(
+              [
+                '<script src="/colorfigures/core.js"></script><script>go()</script>',
+              ],
+              { type: 'text/html' },
+            ),
+          },
+        ],
+      },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    parsed[0]!();
+    const page = blobs.filter((blob) => blob.type === 'text/html');
+    assert.equal(page.length, 2, 'the page as sent, and as served');
+    assert.equal(
+      await page[1]!.text(),
+      '<script src="blob:null/1"></script><script>go()</script>',
+    );
+  });
+
   it("serves the files a worker names from the worker's own code", async () => {
     const { parent, listeners, parsed, blobs } = boot(undefined, [
       { path: 'src/worker.ts', js: 'fetch("/logo.svg");' },

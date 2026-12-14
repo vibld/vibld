@@ -114,13 +114,6 @@ const TREATMENT_CSS: Partial<Record<StylePresetId, string[]>> = {
     '}',
     '/* motion: blur and scale arrive together, 250ms */',
   ],
-  neumorphism: [
-    '.raised {',
-    '  box-shadow: 7px 7px 16px var(--shade),',
-    '    -7px -7px 16px var(--light);',
-    '}',
-    '/* motion: the shadow pair swaps on press */',
-  ],
   brutalism: [
     '.card {',
     '  @apply rounded-none border-[3px] border-foreground;',

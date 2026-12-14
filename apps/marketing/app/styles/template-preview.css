@@ -67,6 +67,8 @@
 }
 .tp__hero {
   display: flex;
+  /* A long headline makes the hero taller; the sections below give way. */
+  flex-shrink: 0;
   gap: 4cqw;
   align-items: center;
   min-height: 24cqw;
@@ -87,6 +89,81 @@
     linear-gradient(135deg, var(--tp-accent), var(--tp-primary));
   color: var(--tp-bg);
   align-items: flex-end;
+}
+/*
+ * A design made around one image (D264): the photo fills the frame and a
+ * scrim in the page's own background keeps its words readable over it.
+ */
+.tp__photo {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.tp--image::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(
+      to top,
+      color-mix(in srgb, var(--tp-bg) 82%, transparent),
+      transparent 62%
+    ),
+    linear-gradient(
+      to bottom,
+      color-mix(in srgb, var(--tp-bg) 55%, transparent),
+      transparent 22%
+    );
+}
+/*
+ * The same drawing as a wireframe (D258): no scrim, and a crossed box where
+ * the photo was.
+ */
+.tp--wire::after {
+  content: none;
+}
+.tp__photo--wire {
+  inset: 2.4cqw;
+  width: auto;
+  height: auto;
+  border: 0.3cqw solid var(--tp-border);
+  border-radius: var(--tp-radius);
+  background:
+    linear-gradient(
+      to top right,
+      transparent calc(50% - 0.15cqw),
+      var(--tp-border) calc(50% - 0.15cqw) calc(50% + 0.15cqw),
+      transparent calc(50% + 0.15cqw)
+    ),
+    linear-gradient(
+      to bottom right,
+      transparent calc(50% - 0.15cqw),
+      var(--tp-border) calc(50% - 0.15cqw) calc(50% + 0.15cqw),
+      transparent calc(50% + 0.15cqw)
+    ),
+    var(--tp-card);
+}
+.tp--image .tp__page {
+  position: relative;
+  z-index: 1;
+}
+.tp__nav--over {
+  border-bottom: 0;
+}
+.tp__hero--image {
+  flex: 1;
+  align-items: flex-end;
+}
+.tp__hero--image .tp__headline {
+  font-size: 8.4cqw;
+  line-height: 0.95;
+}
+.tp__hero--image .tp__sub {
+  max-width: 52cqw;
+  color: var(--tp-fg);
+  opacity: 0.85;
 }
 .tp__hero-copy {
   display: flex;

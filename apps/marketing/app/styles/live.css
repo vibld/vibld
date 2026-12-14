@@ -117,6 +117,51 @@
   color: var(--color-ink-muted);
 }
 
+/* "Yes! / But..." (D258): a design above its own wireframe, each with a
+ * message bubble, sent on the right and received on the left. */
+.lb-yesbut {
+  display: grid;
+  gap: clamp(28px, 4vw, 44px);
+  max-width: 880px;
+  margin-top: 36px;
+}
+.lb-yesbut__row {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+}
+.lb-yesbut__frame {
+  overflow: hidden;
+  border: 1px solid var(--color-edge);
+  border-radius: 16px;
+}
+.lb-yesbut__cap {
+  font-size: 0.9375rem;
+  color: var(--color-ink-muted);
+}
+.lb-msg {
+  width: fit-content;
+  max-width: 70%;
+  margin: 0;
+  padding: 8px 16px;
+  border-radius: 20px;
+  font-size: 1.0625rem;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.lb-msg--yes {
+  justify-self: end;
+  border-bottom-right-radius: 6px;
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+.lb-msg--but {
+  justify-self: start;
+  border-bottom-left-radius: 6px;
+  background: var(--color-surface-strong);
+  color: var(--color-ink);
+}
+
 /* ------------------------------------------------------------------ */
 /* Header                                                             */
 /* ------------------------------------------------------------------ */
@@ -3662,6 +3707,80 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+.lb-compare {
+  overflow-x: auto;
+}
+.lb-compare table {
+  width: 100%;
+  min-width: 36rem;
+  border-collapse: collapse;
+  font-size: 0.9375rem;
+}
+.lb-compare th,
+.lb-compare td {
+  padding: 12px 10px;
+  border-bottom: 1px solid var(--color-edge);
+  text-align: left;
+  vertical-align: top;
+}
+.lb-compare thead th {
+  font-weight: 700;
+}
+.lb-compare tbody th {
+  width: 22%;
+  font-weight: 600;
+}
+.lb-compare td {
+  width: 39%;
+}
+.lb-compare__src {
+  font-size: 0.8125rem;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  white-space: nowrap;
+}
+/* Phones: each row becomes the feature over two labeled columns. */
+@media (max-width: 640px) {
+  .lb-compare table {
+    min-width: 0;
+  }
+  .lb-compare thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+  .lb-compare tr {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    column-gap: 12px;
+    border-bottom: 1px solid var(--color-edge);
+  }
+  .lb-compare tbody th {
+    grid-column: 1 / -1;
+    width: auto;
+    padding: 12px 0 0;
+    border-bottom: 0;
+  }
+  .lb-compare td {
+    width: auto;
+    padding: 8px 0 12px;
+    border-bottom: 0;
+  }
+  .lb-compare td::before {
+    content: attr(data-col);
+    display: block;
+    font-size: 0.75rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+}
+.lb-compare__card-h {
+  font-size: 1.125rem;
+  font-weight: 700;
+}
 .lb-tpl-pair {
   display: inline-block;
   padding: 4px 10px;
@@ -3784,6 +3903,21 @@
   height: auto;
   aspect-ratio: 1440 / 900;
   object-fit: cover;
+}
+.lb-figure {
+  display: block;
+  width: 100%;
+  height: 780px;
+  margin-bottom: 12px;
+  border: 1px solid var(--color-edge);
+  border-radius: 12px;
+  /* The figure's own paper, so the frame does not flash white. */
+  background: #ebe8df;
+}
+@media (max-width: 640px) {
+  .lb-figure {
+    height: 720px;
+  }
 }
 .lb-tpls--layers {
   grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr));

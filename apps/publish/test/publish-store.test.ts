@@ -339,6 +339,9 @@ describe('what a slug keeps', () => {
     assert.equal(await store.promote('acme', latest), true);
     assert.deepEqual(await store.resolveSlug('acme'), {
       seo: { indexing: true },
+      badge: true,
+      affiliate: true,
+      access: { mode: 'public' },
       projectId: 'proj-1',
       userId: 'user-1',
       generation: latest,
@@ -754,6 +757,9 @@ describe('taking a published site down', () => {
 
     assert.deepEqual(await store.resolveSlug('acme'), {
       seo: { indexing: true },
+      badge: true,
+      affiliate: true,
+      access: { mode: 'public' },
       projectId: 'proj-1',
       userId: 'user-1',
       generation: back,
@@ -814,6 +820,9 @@ describe('taking a published site down', () => {
     assert.deepEqual(bucket.keys(), [`published/acme-two/${two}/index.html`]);
     assert.deepEqual(await store.resolveSlug('acme-two'), {
       seo: { indexing: true },
+      badge: true,
+      affiliate: true,
+      access: { mode: 'public' },
       projectId: 'proj-2',
       userId: 'user-2',
       generation: two,
@@ -895,6 +904,9 @@ describe('taking a published site down', () => {
     ]);
     assert.deepEqual(await store.resolveSlug('acme'), {
       seo: { indexing: true },
+      badge: true,
+      affiliate: true,
+      access: { mode: 'public' },
       projectId: 'proj-1',
       userId: 'user-1',
       generation: back,
@@ -1043,6 +1055,9 @@ describe('holding a site an operator did not publish', () => {
     const [revision] = await store.revisions('acme');
     assert.deepEqual(await store.resolveSlug('acme'), {
       seo: { indexing: true },
+      badge: true,
+      affiliate: true,
+      access: { mode: 'public' },
       projectId: 'proj-1',
       userId: 'user-1',
       generation: revision,
@@ -1400,6 +1415,9 @@ describe('holding a site an operator did not publish', () => {
 
     assert.deepEqual(await store.resolveSlug('acme-two'), {
       seo: { indexing: true },
+      badge: true,
+      affiliate: true,
+      access: { mode: 'public' },
       projectId: 'proj-2',
       userId: 'user-2',
       generation: two,

@@ -1,4 +1,8 @@
-import { RunBudgetLedger } from '@vibld/core';
+import {
+  plannedCollectionIndexPaths,
+  RunBudgetLedger,
+  withCollectionIndexes,
+} from '@vibld/core';
 import type {
   GenerationPlan,
   GenerationRequest,
@@ -12,6 +16,7 @@ import type { ZodType } from 'zod';
 
 import type {
   PlanClient,
+  PlanImage,
   PlanEffort,
   PlanProgress,
   PlanUsage,
@@ -73,6 +78,11 @@ import {
 } from './scaffold.ts';
 import type { ExtraDependency, ScaffoldInput } from './scaffold.ts';
 import type { StockPhoto } from './stock-photos.ts';
+import {
+  REFERENCE_IMAGE_INPUT_CHARS,
+  referenceImagesSection,
+} from './reference-images.ts';
+import type { ReferenceImage } from './reference-images.ts';
 import { isVibldWritten } from './backdrops.ts';
 import { isUiTemplatePath } from './ui-components.ts';
 
@@ -134,8 +144,16 @@ export const OUTLINE_MAX_TOKENS = 16_000;
  * grammar holding the reply to JSON, the attempt that thinks is the one
  * that has to fit. Other providers keep `OUTLINE_MAX_TOKENS`, so nothing
  * they reserve changes.
+ *
+ * Twenty-four thousand was not enough either: nine of the eleven Claude
+ * outlines in production from 2026-10-12 to 2026-10-26 were cut off at it,
+ * after 6,909 to 18,251 tokens of thinking, and three of their low-effort
+ * retries failed as model-shape (runs ec55eb27, 7f2121c0, 0a1985e4; the
+ * last two closed the plan's object before its manifest). The plans that
+ * came back ran 22,000 to 31,000 characters, about 12,000 tokens, so
+ * thinking and plan together need about 30,000.
  */
-export const CLAUDE_OUTLINE_MAX_TOKENS = 24_000;
+export const CLAUDE_OUTLINE_MAX_TOKENS = 40_000;
 
 /** The outline ceiling for this model, before `callCeilingFor`. */
 export function outlineMaxTokensFor(model: string): number {
@@ -165,6 +183,14 @@ export function outlineMaxTokensFor(model: string): number {
  * `callCeilingFor` and by what is left of the run's output budget.
  */
 export const OUTLINE_RETRY_MAX_TOKENS = 2 * OUTLINE_MAX_TOKENS;
+
+/**
+ * The outline retry's ceiling for this model when thinking took room:
+ * twice its first ceiling, `OUTLINE_RETRY_MAX_TOKENS` for all but Claude.
+ */
+export function outlineRetryMaxTokensFor(model: string): number {
+  return 2 * outlineMaxTokensFor(model);
+}
 
 /**
  * Whether reasoning took a real share of a reply: a quarter of it or more.
@@ -834,6 +860,14 @@ export type BoundedBuilderOptions = Pick<
    */
   stockPhotos?: readonly StockPhoto[];
   /**
+   * The reference screenshots attached to this build (D251), read when
+   * the outline is asked for and sent with that call only: the outline
+   * writes the spec every later step builds to, so the screenshots shape
+   * the build through it. A function, so the bytes are read inside the
+   * step that sends them and never carried in a step's stored result.
+   */
+  referenceImages?: () => Promise<readonly ReferenceImage[]>;
+  /**
    * Told about an error that is not this package's own, before it is
    * replaced by a generic sentence. The Worker logs it; nothing else sees
    * it, because an upstream message can quote the request back.
@@ -897,12 +931,21 @@ export class BoundedBuilder {
     if ('record' in loaded) return loaded.record;
     const base = loaded.base;
     let context: string;
+    let images: readonly ReferenceImage[] = [];
     try {
       context = this.requestContext(input.prompt);
+      if (this.#options.referenceImages) {
+        images = await this.#options.referenceImages();
+      }
     } catch (error) {
       return this.#refused(error, limits);
     }
     const parts = [context];
+    if (images.length > 0) {
+      parts.push(
+        referenceImagesSection(images, Boolean(this.#options.galleryGuidance)),
+      );
+    }
     const keepSpec = Boolean(this.#options.keepSpec && base);
     if (base) {
       const total = projectChars(base.files);
@@ -930,6 +973,14 @@ ${keepSpec ? KEPT_SPEC_PATCH_INSTRUCTION : PATCH_INSTRUCTION}`);
           ? KEPT_SPEC_OUTLINE_SYSTEM_PROMPT
           : OUTLINE_SYSTEM_PROMPT,
         prompt: parts.join('\n\n'),
+        ...(images.length > 0
+          ? {
+              images: images.map(({ mediaType, data }) => ({
+                mediaType,
+                data,
+              })),
+            }
+          : {}),
         output: keepSpec ? KEPT_SPEC_OUTLINE_OUTPUT : OUTLINE_OUTPUT,
         schema: BuildOutlineReadSchema,
         subject: OUTLINE_SUBJECT,
@@ -1064,6 +1115,7 @@ ${keepSpec ? KEPT_SPEC_PATCH_INSTRUCTION : PATCH_INSTRUCTION}`);
       system: string;
       prompt: string;
       cachePrefix?: string;
+      images?: readonly PlanImage[];
       output: PlanOutput;
       schema: ZodType<Parsed>;
       subject: OutputSubject;
@@ -1079,6 +1131,7 @@ ${keepSpec ? KEPT_SPEC_PATCH_INSTRUCTION : PATCH_INSTRUCTION}`);
       (request.cachePrefix?.length ?? 0) +
       request.prompt.length +
       request.output.instruction.length +
+      (request.images?.length ?? 0) * REFERENCE_IMAGE_INPUT_CHARS +
       2;
     if (
       Math.ceil(promptChars / CHARS_PER_OUTPUT_TOKEN) > limits.maxInputTokens
@@ -1101,6 +1154,7 @@ ${keepSpec ? KEPT_SPEC_PATCH_INSTRUCTION : PATCH_INSTRUCTION}`);
         system: request.system,
         prompt: request.prompt,
         ...(request.cachePrefix ? { cachePrefix: request.cachePrefix } : {}),
+        ...(request.images?.length ? { images: request.images } : {}),
         model: this.model,
         maxTokens: limits.maxTokens,
         effort,
@@ -1729,7 +1783,7 @@ export async function runBoundedBuild(
     (outlined.stop === 'model-truncated' || outlined.stop === 'model-shape')
   ) {
     const retryCeiling = thinkingTookRoom(outlined.usage)
-      ? callCeilingFor(builder.model, OUTLINE_RETRY_MAX_TOKENS)
+      ? callCeilingFor(builder.model, outlineRetryMaxTokensFor(builder.model))
       : outlineCeiling;
     outlined = await call(
       'outline.again',
@@ -1756,11 +1810,20 @@ export async function runBoundedBuild(
     },
   );
   // Vibld's own files do not count (D236): the scaffold, and the kept
-  // backgrounds, stage and components that are not the project's own.
+  // backgrounds, stage and components that are not the project's own. A
+  // Markdown collection's module (D241) counts, though Vibld writes it.
   const owned = new Set(outlined.value.ownedPaths ?? []);
+  const plannedPaths = [
+    ...plan.kept,
+    ...plan.manifest.map((entry) => entry.path),
+  ];
+  const listed = new Set(plannedPaths);
   const fileCount =
     plan.kept.filter((path) => !isTemplatedPath(path, owned)).length +
-    plan.manifest.length;
+    plan.manifest.length +
+    plannedCollectionIndexPaths(plannedPaths).filter(
+      (path) => !listed.has(path),
+    ).length;
   if (fileCount > MAX_PLANNED_FILES) {
     return failed(
       'validation-failed',
@@ -1933,7 +1996,7 @@ export function applyBoundedPatch(
     summary: patch.summary,
     files: patch.scaffold
       ? withScaffold(files, patch.scaffold, Boolean(patch.baseRevision))
-      : files,
+      : withCollectionIndexes(files),
   };
 }
 

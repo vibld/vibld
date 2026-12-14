@@ -1,6 +1,8 @@
 import { matchCatalogDesigns } from '@vibld/ai/catalog-inspiration';
 import type { DesignTemplateName } from '@vibld/ai/design-template-index';
 import { MAX_BASE_CONTENT_CHARS, MAX_PROMPT_CHARS } from '@vibld/ai/limits';
+import { dependentsOf } from '@vibld/ai/dependents';
+import { ANY_KEY_NAME_PATTERN, keyKind } from '@vibld/core';
 
 import { EDIT_SCOPE, MCP_SCOPE, type McpCaller } from './mcp-auth.ts';
 import { boundedText } from './owner-auth.ts';
@@ -51,7 +53,7 @@ export const SERVER_INFO = {
 };
 
 export const INSTRUCTIONS =
-  "vibld builds websites and web apps from a description. Find a starting design with search_templates, start a build with start_build, then poll get_build_status until it ends (a build takes several minutes). Open the result with get_preview_url. Builds are billed to the signed-in account, as they are in the builder at https://app.vibld.com. To change a project's code yourself instead, read it with list_files and read_files, change it with write_files (naming the revision you read as baseRevision), then run check_types. list_checkpoints and restore_checkpoint go back to earlier code, get_logs reports the preview and the project's recent builds, and take_screenshot, when it is listed, shows the preview at a desktop, tablet or phone width. The editing tools need the account to approve editing when it connects vibld, cost no credit, and each call counts toward a daily number set by the account's plan.";
+  "vibld builds websites and web apps from a description. Find a starting design with search_templates, start a build with start_build, then poll get_build_status until it ends (a build takes several minutes). Open the result with get_preview_url. Builds are billed to the signed-in account, as they are in the builder at https://app.vibld.com. To change a project's code yourself instead, read it with list_files and read_files, see what imports a file before changing it with get_dependents, change it with write_files (naming the revision you read as baseRevision), then run check_types. list_checkpoints and restore_checkpoint go back to earlier code, get_logs reports the preview and the project's recent builds, and take_screenshot, when it is listed, shows the preview at a desktop, tablet or phone width. sync_supabase applies a project's supabase folder to the owner's own Supabase project: it sets the secret keys, runs new migrations and deploys the Edge Functions. The editing tools need the account to approve editing when it connects vibld, cost no credit, and each call counts toward a daily number set by the account's plan.";
 
 /** What the router lends a call: the person's own API, as them. */
 export interface ApiAnswer {
@@ -291,6 +293,12 @@ export const TOOLS = [
           description:
             "A template's id from search_templates, to build from its design.",
         },
+        styleId: {
+          type: 'string',
+          pattern: '^[a-z0-9-]{1,64}$',
+          description:
+            "A style gallery style to build in, by id, such as one of the starting styles: editorial-calm, dark-technical, bold-playful, commerce-clean, swiss-grid or warm-trust. Saved on the project, as choosing it in the builder's Gallery saves it.",
+        },
       },
       required: ['prompt'],
       additionalProperties: false,
@@ -351,6 +359,31 @@ export const TOOLS = [
     },
   },
   {
+    name: 'request_key',
+    title: 'Request a key',
+    description:
+      "A link for the person to enter a third-party key a project's code reads (D193). Give them the link: they enter the value in vibld, so it never passes through this conversation, and you only ever see its name. A browser key (VITE_NAME, such as a map or payments publishable key) is read as import.meta.env.VITE_NAME, listed in .env.example, and visitors can see it. A secret key (any other name, such as STRIPE_SECRET_KEY) is read only by a Supabase Edge Function as Deno.env.get('NAME'), listed in supabase/functions/.env.example, and reaches only the person's own Supabase project; SUPABASE_ACCESS_TOKEN is their Supabase access token, which connects it. Also says which keys the project already has. Once a browser key is entered, get_preview_url gives a running preview the key; the site needs publishing again. Once a secret is entered, call sync_supabase.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        projectId: PROJECT_ID_INPUT,
+        name: {
+          type: 'string',
+          pattern: ANY_KEY_NAME_PATTERN.source,
+          description:
+            'The variable the code reads: "VITE_MAPS_KEY" for a browser key, "STRIPE_SECRET_KEY" for a secret one, or "SUPABASE_ACCESS_TOKEN".',
+        },
+      },
+      required: ['projectId', 'name'],
+      additionalProperties: false,
+    },
+    annotations: {
+      readOnlyHint: true,
+      destructiveHint: false,
+      openWorldHint: false,
+    },
+  },
+  {
     name: 'list_files',
     title: 'List files',
     description:
@@ -393,6 +426,37 @@ export const TOOLS = [
           minimum: 0,
           description:
             'With one path only: the character to start reading from, the nextOffset a part of a long file reported. Defaults to 0.',
+        },
+      },
+      required: ['projectId', 'paths'],
+      additionalProperties: false,
+    },
+    annotations: {
+      readOnlyHint: true,
+      destructiveHint: false,
+      openWorldHint: false,
+    },
+  },
+  {
+    name: 'get_dependents',
+    title: 'Find what depends on files',
+    description: `Before changing up to ${MAX_TOOL_FILES} files of a project, what depends on them: each file that imports one directly and what it takes, the files that reach one through others, and the routes whose page depends on one. Read from the imports and React Router routes in the code, with no build. References it cannot follow statically (an import chosen at run time, a glob) are listed under unfollowed: the lists are complete only when that is empty. Counts toward the plan's daily editing calls.`,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        projectId: PROJECT_ID_INPUT,
+        paths: {
+          type: 'array',
+          items: PATH_INPUT,
+          minItems: 1,
+          maxItems: MAX_TOOL_FILES,
+          description: 'The files about to change (from list_files).',
+        },
+        revision: {
+          type: 'string',
+          pattern: REVISION_PATTERN,
+          description:
+            'A checkpoint to read instead of the current code. Leave out for the current code.',
         },
       },
       required: ['projectId', 'paths'],
@@ -587,6 +651,25 @@ export const TOOLS = [
       openWorldHint: false,
     },
   },
+  {
+    name: 'sync_supabase',
+    title: 'Sync Supabase',
+    description:
+      "Brings the person's own Supabase project up to date with a project's current code (D232): sets its secret keys as Edge Function secrets, runs each migration in supabase/migrations it has not run (recorded in supabase_migrations.schema_migrations, as the Supabase CLI does), deploys each function in supabase/functions/<name>/index.ts, and lists the public tables with row level security off, which any visitor can read and change. Needs VITE_SUPABASE_URL and SUPABASE_ACCESS_TOKEN entered (request_key). Counts toward the plan's daily editing calls.",
+    inputSchema: {
+      type: 'object',
+      properties: { projectId: PROJECT_ID_INPUT },
+      required: ['projectId'],
+      additionalProperties: false,
+    },
+    annotations: {
+      readOnlyHint: false,
+      // A migration is arbitrary SQL against the owner's live database.
+      destructiveHint: true,
+      idempotentHint: true,
+      openWorldHint: true,
+    },
+  },
 ] as const;
 
 /** Tools only listed and served where their dependency is lent. */
@@ -608,13 +691,18 @@ function toolsFor(deps: McpDeps) {
 export const EDIT_TOOLS: ReadonlySet<string> = new Set([
   'list_files',
   'read_files',
+  'get_dependents',
   'write_files',
   'check_types',
   'list_checkpoints',
   'restore_checkpoint',
   'get_logs',
   'take_screenshot',
+  'sync_supabase',
 ]);
+
+/** How many unfollowed references get_dependents lists before counting. */
+const MAX_UNFOLLOWED = 20;
 
 class ToolError extends Error {}
 
@@ -676,6 +764,7 @@ const FILLER = new Set([
   'our',
 ]);
 const TEMPLATE_ID = /^[a-z0-9-]{1,80}$/;
+const STYLE_ID = /^[a-z0-9-]{1,64}$/;
 
 export function searchTemplates(
   templates: readonly DesignTemplateName[],
@@ -830,19 +919,79 @@ async function runTool(
     case 'get_preview_url':
       return previewUrl(args, deps);
 
+    case 'request_key':
+      return requestKey(args, deps);
+
     case 'list_files':
     case 'read_files':
+    case 'get_dependents':
     case 'write_files':
     case 'check_types':
     case 'list_checkpoints':
     case 'restore_checkpoint':
     case 'get_logs':
     case 'take_screenshot':
+    case 'sync_supabase':
       return runEditTool(name, args, deps);
 
     default:
       throw new ToolError(`There is no tool called "${name}".`);
   }
+}
+
+/**
+ * Where the person enters a key's value (D193): the project in the
+ * builder, with the Keys tab open on that name. Signing in as the owner
+ * is what lets them in, so the link grants nothing to anybody else who
+ * sees it, and the value goes from their browser to vibld.
+ */
+async function requestKey(
+  args: Record<string, unknown>,
+  deps: McpDeps,
+): Promise<unknown> {
+  const projectId = stringArg(args, 'projectId', {
+    required: true,
+    pattern: PROJECT_ID,
+  })!;
+  const name = stringArg(args, 'name', {
+    required: true,
+    pattern: ANY_KEY_NAME_PATTERN,
+  })!;
+  const answer = await deps.api(
+    'GET',
+    `/api/projects/${encodeURIComponent(projectId)}/keys`,
+  );
+  if (answer.status !== 200) {
+    throw new ToolError(
+      errorOf(answer, "That project's keys could not be read."),
+    );
+  }
+  const body = record(answer.body);
+  if (body.available === false) {
+    throw new ToolError('Keys are not set up on this deployment yet.');
+  }
+  const keys = (Array.isArray(body.keys) ? body.keys : [])
+    .map((entry) => record(entry).name)
+    .filter((entry): entry is string => typeof entry === 'string');
+  const url = new URL(`/p/${encodeURIComponent(projectId)}`, deps.appOrigin);
+  url.searchParams.set('key', name);
+  return {
+    name,
+    set: keys.includes(name),
+    url: url.toString(),
+    keys,
+    next: `${
+      keys.includes(name)
+        ? 'This key is already set. The person can replace it at the link.'
+        : 'Give the person the link to enter the value. Ask them to say when it is done; the value is never shown to you.'
+    } ${
+      // A preview is given browser keys only; a secret or the connection
+      // reaches Supabase when the project is synced.
+      keyKind(name) === 'browser'
+        ? 'Once it is entered, call get_preview_url.'
+        : 'Once it is entered, call sync_supabase.'
+    }`,
+  };
 }
 
 async function startBuild(
@@ -872,7 +1021,7 @@ async function startBuild(
       `This account has started ${deps.dailyBuildLimit} builds from assistants in the last 24 hours, which is the most allowed. Builds started in the builder at ${deps.appOrigin} are not affected.`,
     );
   }
-  let started: { runId: string; projectId: string };
+  let started: { runId: string; projectId: string; warning?: string };
   try {
     started = await startReserved(prompt, args, deps);
   } catch (error) {
@@ -900,6 +1049,7 @@ async function startBuild(
     state: 'running',
     next: 'Call get_build_status with this runId about every 15 seconds until it ends.',
     builderUrl: deps.appOrigin,
+    ...(started.warning ? { warning: started.warning } : {}),
   };
 }
 
@@ -908,10 +1058,26 @@ async function startReserved(
   request: string,
   args: Record<string, unknown>,
   deps: McpDeps,
-): Promise<{ runId: string; projectId: string }> {
+): Promise<{ runId: string; projectId: string; warning?: string }> {
   let prompt = request;
   const projectId = stringArg(args, 'projectId', { pattern: PROJECT_ID });
   const templateId = stringArg(args, 'templateId', { pattern: TEMPLATE_ID });
+  const styleId = stringArg(args, 'styleId', { pattern: STYLE_ID });
+  // Checked before it is saved anywhere, so a style the gallery does not
+  // have never replaces a project's own.
+  if (styleId) {
+    const style = await deps.api(
+      'GET',
+      `/api/style-gallery?style=${encodeURIComponent(styleId)}`,
+    );
+    if (style.status !== 200) {
+      throw new ToolError(
+        style.status === 404
+          ? `There is no gallery style "${styleId}".`
+          : errorOf(style, 'The style gallery could not be read.'),
+      );
+    }
+  }
   // Ignored with `projectId`, as the schema says, so it is not read then.
   const projectName = projectId
     ? undefined
@@ -941,6 +1107,13 @@ async function startReserved(
   // person last had open.
   let target: string;
   let base: { revision: string } | undefined;
+  // A named project already on the requested style, or built with no
+  // style named, keeps its saved style and color edits: the build uses
+  // them, and the style is not saved again, since saving it without them
+  // would clear them.
+  let buildStyle = styleId;
+  let keptColors: unknown;
+  let styleChanged = true;
   if (projectId) {
     const opened = await deps.api(
       'GET',
@@ -959,10 +1132,23 @@ async function startReserved(
     if (snapshot && typeof snapshot.revision === 'string') {
       base = { revision: snapshot.revision };
     }
+    const settings = record(record(body.project).settings);
+    const saved =
+      typeof settings.galleryStyle === 'string' ? settings.galleryStyle : null;
+    if (saved && (!styleId || saved === styleId)) {
+      styleChanged = false;
+      // A saved style a later import removed is left out, as the builder
+      // leaves it out, rather than have the build refused for it.
+      if (styleId || (await galleryHas(deps, saved))) {
+        buildStyle = saved;
+        if (settings.galleryColors) keptColors = settings.galleryColors;
+      }
+    }
     target = projectId;
   } else {
     const made = await deps.api('POST', '/api/projects', {
       ...(projectName ? { name: projectName } : {}),
+      ...(styleId ? { settings: { galleryStyle: styleId } } : {}),
     });
     const project = record(record(made.body).project);
     if (made.status !== 201 || typeof project.id !== 'string') {
@@ -977,6 +1163,8 @@ async function startReserved(
       prompt,
       projectId: target,
       ...(base ? { base } : {}),
+      ...(buildStyle ? { galleryStyle: buildStyle } : {}),
+      ...(keptColors ? { galleryColors: keptColors } : {}),
     });
   } catch (error) {
     console.error('could not ask /api/plan for a build', error);
@@ -1001,7 +1189,60 @@ async function startReserved(
     }
     throw new ToolError(started.error);
   }
-  return { runId: started.runId, projectId: target };
+  // The style is a project setting, so a reopened project shows it. Saved
+  // on a named project only once its build is admitted, so a refused build
+  // leaves the project's style as it was. The build itself already has it.
+  // A save that fails is said, not only logged: the build has the style,
+  // but the project, and so the next build without one, does not.
+  let saved = true;
+  if (styleId && projectId && styleChanged) {
+    try {
+      const answer = await deps.api(
+        'PATCH',
+        `/api/projects/${encodeURIComponent(projectId)}`,
+        { settings: { galleryStyle: styleId } },
+      );
+      if (answer.status >= 300) {
+        console.error('could not save the build style', answer.status);
+        saved = false;
+      }
+    } catch (error) {
+      console.error('could not save the build style', error);
+      saved = false;
+    }
+  }
+  return {
+    runId: started.runId,
+    projectId: target,
+    ...(saved
+      ? {}
+      : {
+          warning: `This build uses the style "${styleId}", but it could not be saved on the project. Name it as styleId again on the next build.`,
+        }),
+  };
+}
+
+/**
+ * Whether the style gallery still has a style. Only a 404 is no: a gallery
+ * that cannot be read refuses the build, rather than have it made without
+ * the style the project has.
+ */
+async function galleryHas(deps: McpDeps, id: string): Promise<boolean> {
+  let style;
+  try {
+    style = await deps.api(
+      'GET',
+      `/api/style-gallery?style=${encodeURIComponent(id)}`,
+    );
+  } catch (error) {
+    console.error('could not read the style gallery', error);
+    style = null;
+  }
+  if (style?.status === 200) return true;
+  if (style?.status === 404) return false;
+  throw new ToolError(
+    "The project's style could not be checked, so no build was started. Try again.",
+  );
 }
 
 /** Whether a project made for a refused build is gone. */
@@ -1060,7 +1301,7 @@ async function ensurePreview(
     );
   }
   return previewOn(
-    { files: snapshot.files, revision: snapshot.revision },
+    { files: snapshot.files, revision: snapshot.revision, projectId },
     deps,
   );
 }
@@ -1071,37 +1312,58 @@ async function ensurePreview(
  * run's draft.
  */
 async function previewOn(
-  code: { files: unknown; revision: string },
+  code: { files: unknown; revision: string; projectId: string },
   deps: McpDeps,
 ): Promise<Record<string, unknown>> {
   const revision = code.revision;
 
   // An account has one preview. One already on this revision is answered
-  // as it is. One on another revision is moved to this one (D74), or,
-  // failing that, stopped and started again: `POST` alone would hand back
-  // the other preview unchanged. One still waiting for a sandbox holds no
+  // as it is, once given this project's keys. One on another revision is
+  // moved to this one (D74), or, failing that, stopped and started again:
+  // `POST` alone would hand back the other preview unchanged. One still waiting for a sandbox holds no
   // files yet, so `POST` keeps its place in the queue and gives it these.
   const current = await deps.api('GET', '/api/preview');
   const status = record(current.body);
   const live =
     current.status === 200 &&
     ['ready', 'installing', 'starting'].includes(String(status.status));
-  if (live && status.revision === revision) return status;
-  // A move to this revision still installing (D74): left to finish.
+  // The project, so the sandbox has its keys (D193).
+  const body = { files: code.files, revision, projectId: code.projectId };
+  const same = status.revision === revision;
+  // One on its way to this revision, starting or installing: left to
+  // finish.
+  if (live && same && status.status !== 'ready') return status;
   if (status.status === 'installing' && status.updatingTo === revision) {
     return status;
   }
-  const body = { files: code.files, revision };
   if (live && status.status === 'ready') {
     // `{ outcome, status? }` (D74): applied serves this revision now, and
     // installing is on its way to it. Busy or restart moves nothing.
+    //
+    // A ready preview of this same revision is sent it too: the revision
+    // is the files' alone, so it cannot say whether the keys changed
+    // since, or whether the preview was started for another project with
+    // the same files (a duplicate). Files it already serves write nothing;
+    // a different `.env.local` is the one file written (D193). Busy is
+    // asked again rather than reported ready without this project's keys.
     const moved = await deps.api('PATCH', '/api/preview', body);
     const result = record(moved.body);
     if (moved.status === 200 && result.outcome === 'applied') {
       return record(result.status);
     }
-    if (moved.status === 200 && result.outcome === 'installing') {
+    if (
+      moved.status === 200 &&
+      (result.outcome === 'installing' || (same && result.outcome === 'busy'))
+    ) {
       return { status: 'installing' };
+    }
+    // One of this revision that could not be asked is not reported ready
+    // with keys it may not have; one that answered restart is started
+    // again below, with these keys.
+    if (same && moved.status !== 200) {
+      throw new ToolError(
+        "The preview could not be given this project's keys. Try again shortly.",
+      );
     }
   }
   if (live) await stopPreview(deps);
@@ -1139,7 +1401,7 @@ async function stopPreview(deps: McpDeps): Promise<void> {
 
 async function startPreview(
   deps: McpDeps,
-  body: { files: unknown; revision: string },
+  body: { files: unknown; revision: string; projectId: string },
 ): Promise<Record<string, unknown>> {
   const started = await deps.api('POST', '/api/preview', body);
   if (started.status !== 200) {
@@ -1215,6 +1477,25 @@ async function runEditTool(
       await takeEditCall(name, projectId, deps);
       const snapshot = await readCode(deps, project, revision);
       return readAnswer(projectId, snapshot, paths, offset);
+    }
+
+    case 'get_dependents': {
+      const paths = pathsArg(args, 'paths', { required: true });
+      const revision = stringArg(args, 'revision', { pattern: REVISION });
+      await takeEditCall(name, projectId, deps);
+      const snapshot = await readCode(deps, project, revision);
+      const found = dependentsOf(snapshot.files, paths);
+      return {
+        projectId,
+        revision: snapshot.revision,
+        ...found,
+        // Every unfollowed reference in the project, which can be many in
+        // a large one; the first few say what kind they are.
+        unfollowed: found.unfollowed.slice(0, MAX_UNFOLLOWED),
+        ...(found.unfollowed.length > MAX_UNFOLLOWED
+          ? { unfollowedTotal: found.unfollowed.length }
+          : {}),
+      };
     }
 
     case 'write_files': {
@@ -1328,6 +1609,37 @@ async function runEditTool(
 
     case 'take_screenshot':
       return takeScreenshot(projectId, args, deps);
+
+    case 'sync_supabase': {
+      await takeEditCall(name, projectId, deps);
+      const answer = await deps.api(
+        'POST',
+        `/api/projects/${project}/supabase/sync`,
+        {},
+      );
+      const report = record(answer.body);
+      if (answer.status !== 200) {
+        throw new ToolError(
+          typeof report.error === 'string'
+            ? report.error
+            : errorOf(answer, "The project's Supabase could not be synced."),
+        );
+      }
+      const unprotected = Array.isArray(report.unprotectedTables)
+        ? report.unprotectedTables
+        : [];
+      return {
+        secrets: report.secrets,
+        migrations: report.migrations,
+        functions: report.functions,
+        unprotectedTables: unprotected,
+        ...(unprotected.length > 0
+          ? {
+              next: 'These tables have row level security off, so any visitor can read and change them. Write a migration that enables it and adds policies, then sync again.',
+            }
+          : {}),
+      };
+    }
 
     default:
       throw new ToolError(`There is no tool called "${name}".`);
@@ -1583,11 +1895,14 @@ async function dryRunAnswer(
   if (diff.length > MAX_DIFF_CHARS) {
     diff = `${diff.slice(0, MAX_DIFF_CHARS)}\n[cut at ${MAX_DIFF_CHARS} characters]\n`;
   }
-  const checked = typecheckAnswer(await previewOn(draft, deps), {
-    fix: 'Change the files and call write_files with dryRun again, or write them without dryRun.',
-    again:
-      'The preview is starting so the change can be checked. Call write_files again with the same arguments in about 20 seconds.',
-  });
+  const checked = typecheckAnswer(
+    await previewOn({ ...draft, projectId }, deps),
+    {
+      fix: 'Change the files and call write_files with dryRun again, or write them without dryRun.',
+      again:
+        'The preview is starting so the change can be checked. Call write_files again with the same arguments in about 20 seconds.',
+    },
+  );
   return {
     projectId,
     dryRun: true,

@@ -2,7 +2,8 @@
  * The style gallery: 1,342 website style presets from Drummond-IT/designs-v1
  * (`style-gallery-patterns/`), each a complete design system with tokens, a
  * type scale, component specs, contrast checks and a build prompt
- * (docs/decisions.md, D142).
+ * (docs/decisions.md, D142), and vibld's six starting styles
+ * (`style-seeds.ts`, D250).
  *
  * This module is the catalog's shape and the pure functions over it: the
  * entry types, the importer's upsert by `id`, the file format, the checks an
@@ -536,6 +537,11 @@ export interface StyleCard {
   signature: string[];
   palette: StyleSwatch[];
   fonts: { display: string; body: string };
+  /**
+   * Taken out of the catalog (D253): never offered for a new choice, but
+   * still known, so a project that chose it keeps it.
+   */
+  hidden?: true;
 }
 
 export function styleCardOf(entry: StyleGalleryEntry): StyleCard {

@@ -21,6 +21,9 @@ const GRANT = {
   expiresAt: '2026-12-13T12:00:00.000Z',
 };
 
+// A fixed clock inside GRANT's lifetime, so these tests pass whatever today is.
+const NOW = new Date('2026-10-01T00:00:00.000Z');
+
 describe('binding a repository', () => {
   it('stores what the user approved', async () => {
     const store = newStore();
@@ -36,7 +39,7 @@ describe('binding a repository', () => {
   it('has nothing for a user who has connected nothing', async () => {
     const store = newStore();
     assert.equal(await store.binding('nobody', 'p1'), null);
-    const state = await store.usableBinding('nobody', 'p1');
+    const state = await store.usableBinding('nobody', 'p1', NOW);
     assert.equal(state.usable, false);
     if (!state.usable) assert.equal(state.reason, 'none');
   });
@@ -95,7 +98,7 @@ describe('whether a grant may still be pushed on', () => {
     // A grant whose lifetime cannot be established is not one to push on.
     const store = newStore();
     await store.bind({ ...GRANT, expiresAt: 'whenever' });
-    const state = await store.usableBinding('user_1', 'p1');
+    const state = await store.usableBinding('user_1', 'p1', NOW);
     assert.equal(state.usable, false);
     if (!state.usable) assert.equal(state.reason, 'expired');
   });
@@ -155,7 +158,7 @@ describe('ending a grant by name', () => {
       }),
       true,
     );
-    const state = await store.usableBinding('user_1', 'p1');
+    const state = await store.usableBinding('user_1', 'p1', NOW);
     assert.equal(state.usable, false);
   });
 
@@ -172,7 +175,7 @@ describe('ending a grant by name', () => {
       }),
       false,
     );
-    const state = await store.usableBinding('user_1', 'p1');
+    const state = await store.usableBinding('user_1', 'p1', NOW);
     assert.equal(state.usable, true, 'a grant nobody asked about was ended');
   });
 
@@ -189,7 +192,7 @@ describe('ending a grant by name', () => {
       }),
       false,
     );
-    assert.equal((await store.usableBinding('user_1', 'p1')).usable, true);
+    assert.equal((await store.usableBinding('user_1', 'p1', NOW)).usable, true);
   });
 
   it('matches the way GitHub resolves a name', async () => {
@@ -203,7 +206,10 @@ describe('ending a grant by name', () => {
       }),
       true,
     );
-    assert.equal((await store.usableBinding('user_1', 'p1')).usable, false);
+    assert.equal(
+      (await store.usableBinding('user_1', 'p1', NOW)).usable,
+      false,
+    );
   });
 
   it('changes nothing twice, and keeps the first time', async () => {
@@ -384,7 +390,7 @@ describe('a repository per project', () => {
     assert.equal((await store.binding('user_1', 'p1'))?.repo, 'site');
     assert.equal((await store.binding('user_1', 'p2'))?.repo, 'blog');
     // A project that never chose one has none, however many others did.
-    const third = await store.usableBinding('user_1', 'p3');
+    const third = await store.usableBinding('user_1', 'p3', NOW);
     assert.equal(third.usable, false);
     if (!third.usable) assert.equal(third.reason, 'none');
   });
@@ -395,7 +401,10 @@ describe('a repository per project', () => {
     const { store } = world();
     await store.bind(GRANT);
     assert.equal(await store.binding('user_2', 'p1'), null);
-    assert.equal((await store.usableBinding('user_2', 'p1')).usable, false);
+    assert.equal(
+      (await store.usableBinding('user_2', 'p1', NOW)).usable,
+      false,
+    );
   });
 
   it('never lets a bind move a project to another account', async () => {
@@ -423,9 +432,12 @@ describe('a repository per project', () => {
       }),
       true,
     );
-    assert.equal((await store.usableBinding('user_1', 'p1')).usable, false);
-    assert.equal((await store.usableBinding('user_1', 'p2')).usable, true);
-    assert.equal((await store.usableBinding('user_1', 'p3')).usable, true);
+    assert.equal(
+      (await store.usableBinding('user_1', 'p1', NOW)).usable,
+      false,
+    );
+    assert.equal((await store.usableBinding('user_1', 'p2', NOW)).usable, true);
+    assert.equal((await store.usableBinding('user_1', 'p3', NOW)).usable, true);
   });
 
   it('disconnects every project when the account is disconnected', async () => {
@@ -446,7 +458,7 @@ describe('a repository per project', () => {
     );
 
     for (const project of ['p1', 'p2']) {
-      const state = await store.usableBinding('user_1', project);
+      const state = await store.usableBinding('user_1', project, NOW);
       assert.equal(state.usable, false);
       if (!state.usable) assert.equal(state.reason, 'revoked');
     }
@@ -455,7 +467,7 @@ describe('a repository per project', () => {
       '2026-09-20T00:00:00.000Z',
     );
     // Somebody else's account is not this account.
-    assert.equal((await store.usableBinding('user_2', 'q1')).usable, true);
+    assert.equal((await store.usableBinding('user_2', 'q1', NOW)).usable, true);
   });
 
   it('reconnects the account without rebinding any project', async () => {
@@ -471,7 +483,10 @@ describe('a repository per project', () => {
     });
 
     assert.equal((await store.connection('user_1'))?.revokedAt, null);
-    assert.equal((await store.usableBinding('user_1', 'p1')).usable, false);
+    assert.equal(
+      (await store.usableBinding('user_1', 'p1', NOW)).usable,
+      false,
+    );
   });
 
   it('keeps the login it knew when a sign-in could not read one', async () => {

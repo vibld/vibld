@@ -436,6 +436,13 @@ const data: unknown = [
     "category": "monochrome-minimal"
   },
   {
+    "id": "bold-playful",
+    "name": "Bold playful",
+    "theme": "light",
+    "group": "general",
+    "category": "vivid-playful"
+  },
+  {
     "id": "bramblebrae",
     "name": "Bramblebrae",
     "theme": "light",
@@ -1318,6 +1325,13 @@ const data: unknown = [
     "category": "warm-minimal"
   },
   {
+    "id": "commerce-clean",
+    "name": "Commerce clean",
+    "theme": "light",
+    "group": "ecommerce",
+    "category": "clean-corporate"
+  },
+  {
     "id": "copperbrae",
     "name": "Copperbrae",
     "theme": "dark",
@@ -1689,6 +1703,13 @@ const data: unknown = [
     "category": "warm-minimal"
   },
   {
+    "id": "dark-technical",
+    "name": "Dark technical",
+    "theme": "dark",
+    "group": "devtools",
+    "category": "dark-technical"
+  },
+  {
     "id": "delphburrow",
     "name": "Delphburrow",
     "theme": "light",
@@ -1988,6 +2009,13 @@ const data: unknown = [
     "theme": "light",
     "group": "fintech",
     "category": "clean-corporate"
+  },
+  {
+    "id": "editorial-calm",
+    "name": "Editorial calm",
+    "theme": "light",
+    "group": "saas",
+    "category": "editorial-serif"
   },
   {
     "id": "emberbarrow",
@@ -7863,6 +7891,13 @@ const data: unknown = [
     "category": "dark-cinematic"
   },
   {
+    "id": "swiss-grid",
+    "name": "Swiss grid",
+    "theme": "light",
+    "group": "agency-portfolio",
+    "category": "bold-graphic"
+  },
+  {
     "id": "tallowbourne",
     "name": "Tallowbourne",
     "theme": "light",
@@ -9163,6 +9198,13 @@ const data: unknown = [
     "theme": "light",
     "group": "design-tools",
     "category": "clean-corporate"
+  },
+  {
+    "id": "warm-trust",
+    "name": "Warm trust",
+    "theme": "light",
+    "group": "general",
+    "category": "warm-minimal"
   },
   {
     "id": "willowburrow",

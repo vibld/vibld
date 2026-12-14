@@ -208,6 +208,16 @@ export default function Terms() {
         or to protect people, the Service or the law, and only we can put it
         back. See the <a href="/legal/acceptable-use">Acceptable Use Policy</a>.
       </p>
+      <p>
+        A published site can take payments from its visitors through Stripe
+        Connect. The Stripe account you connect is yours: you accept
+        Stripe&apos;s own terms when you set it up, Stripe charges its
+        processing fees to you, and refunds, disputes and whatever was paid for
+        are between you and the people who paid. On the Free plan we take 1% of
+        each payment, which Stripe deducts when the payment is made; on a paid
+        plan we take nothing. We never hold the money or see card details. A
+        site that is taken down or held takes no payments.
+      </p>
 
       <h2>8. GitHub</h2>
       <p>

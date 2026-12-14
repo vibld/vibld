@@ -13,9 +13,9 @@ export function meta() {
  * gallery draws reaches the page, never the catalog.
  */
 export async function loader() {
-  const { DESIGN_TEMPLATES } = await import('@vibld/ai/design-templates');
+  const { listedDesignTemplates } = await import('@vibld/ai/design-templates');
   return {
-    styles: DESIGN_TEMPLATES.map((t) => {
+    styles: listedDesignTemplates().map((t) => {
       const c = t.style.tokens.colors;
       return {
         id: t.id,

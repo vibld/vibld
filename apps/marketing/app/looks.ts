@@ -1,4 +1,4 @@
-import { STYLE_PRESETS } from '@vibld/ai/style-presets';
+import { LISTED_STYLE_PRESETS, STYLE_PRESETS } from '@vibld/ai/style-presets';
 import type { StylePreset, StylePresetId } from '@vibld/ai/style-presets';
 
 import { DEMO_SITES } from './demo-sites.ts';
@@ -206,9 +206,9 @@ export function lookForPreset(preset: StylePreset): Look {
   };
 }
 
-/** Every preset's look, in the builder's own order. */
+/** Every offered preset's look, in the builder's own order. */
 export function presetLooks(): Look[] {
-  return STYLE_PRESETS.map(lookForPreset);
+  return LISTED_STYLE_PRESETS.map(lookForPreset);
 }
 
 export function lookById(id: StylePresetId): Look {

@@ -16,6 +16,7 @@ import {
   sweepLapsedDomains,
 } from '../worker/domain-handlers.ts';
 import type { DomainEnv } from '../worker/domain-handlers.ts';
+import { EventPassStore } from '../worker/event-pass.ts';
 import type { Tier } from '../worker/entitlement.ts';
 import type { PrincipalGranted } from '../worker/principal.ts';
 import { ProjectStore } from '../worker/project-store.ts';
@@ -365,6 +366,33 @@ describe('a published site on its own domain (D189)', () => {
     assert.equal(refused.body.code, PAID_PLAN_CODE);
     assert.equal((await w.call(BOB, 'GET', 'project-b')).body.eligible, false);
     assert.equal(w.cf.calls.length, 0);
+  });
+
+  it('lets a Free project with an Event pass have its own domain (D297)', async () => {
+    const w = await world();
+    await new EventPassStore(w.env.DB!).record(
+      'cs_pass',
+      BOB,
+      'project-b',
+      '2026-10-01T00:00:00.000Z',
+    );
+    assert.equal((await w.call(BOB, 'GET', 'project-b')).body.eligible, true);
+    await w.prove(BOB, 'www.florist.com');
+    const made = await w.call(BOB, 'POST', 'project-b', {
+      hostname: 'www.florist.com',
+    });
+    assert.equal(made.status, 201);
+
+    // Kept while the pass lasts, and gone the night after it ends.
+    const sweep = (at: string) =>
+      sweepLapsedDomains(w.env, {
+        tierOf: async (who) => w.tiers.get(who) ?? null,
+        fetchImpl: w.cf.fetch,
+        now: () => new Date(at),
+      });
+    assert.equal((await sweep('2027-09-30T00:00:00.000Z')).removed, 0);
+    assert.equal((await sweep('2027-10-02T00:00:00.000Z')).removed, 1);
+    assert.equal(await slugFor(w.db, 'www.florist.com'), null);
   });
 
   it('lets every account connect one where no plans are sold', async () => {

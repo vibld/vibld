@@ -94,14 +94,19 @@ export async function encryptionKey(
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
+/**
+ * `label` is bound into the ciphertext as additional data, so a row opens
+ * only as what it was sealed for: a provider's name here, a project and a
+ * key name for a project's keys (D193, `project-keys.ts`).
+ */
 export async function sealKey(
   key: CryptoKey,
-  provider: KeyProvider,
+  label: string,
   plaintext: string,
 ): Promise<{ ciphertext: string; iv: string }> {
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const sealed = await crypto.subtle.encrypt(
-    { name: 'AES-GCM', iv, additionalData: encoder.encode(provider) },
+    { name: 'AES-GCM', iv, additionalData: encoder.encode(label) },
     key,
     encoder.encode(plaintext),
   );
@@ -111,7 +116,7 @@ export async function sealKey(
 /** The key a row holds, or null where it does not open under this key. */
 export async function openKey(
   key: CryptoKey,
-  provider: KeyProvider,
+  label: string,
   ciphertext: string,
   iv: string,
 ): Promise<string | null> {
@@ -120,7 +125,7 @@ export async function openKey(
   if (!data || !nonce) return null;
   try {
     const opened = await crypto.subtle.decrypt(
-      { name: 'AES-GCM', iv: nonce, additionalData: encoder.encode(provider) },
+      { name: 'AES-GCM', iv: nonce, additionalData: encoder.encode(label) },
       key,
       data,
     );

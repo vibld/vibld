@@ -6,9 +6,14 @@ import { describe, it } from 'node:test';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 
+import { CURATION } from '@vibld/ai/catalog-curation';
+import { templateSubcategories } from '@vibld/ai/design-categories';
 import { DESIGN_TEMPLATE_INDEX } from '@vibld/ai/design-template-index';
 import { designBrief } from '@vibld/ai/design-templates';
-import { STYLE_GALLERY_INDEX } from '@vibld/ai/style-gallery-index';
+import {
+  STYLE_GALLERY_INDEX,
+  STYLE_GALLERY_INDEX_ALL,
+} from '@vibld/ai/style-gallery-index';
 
 import { TemplatePicker } from '../src/components/TemplatePicker.tsx';
 import { loadTemplateBrief } from '../src/templates/template-brief-client.ts';
@@ -166,14 +171,18 @@ describe('the template picker', () => {
     type(category, 'websites/ecommerce');
     assert.equal(
       view.cards().length,
-      listed.filter((t) => t.kind === 'site' && t.category === 'ecommerce')
-        .length + stylesIn('ecommerce'),
+      listed.filter((t) =>
+        templateSubcategories(t).some((s) => s.slug === 'ecommerce'),
+      ).length + stylesIn('ecommerce'),
     );
     type(category, 'websites/portfolio');
     assert.equal(
       view.cards().length,
-      listed.filter((t) => t.kind === 'site' && t.category === 'portfolio')
-        .length + stylesIn('agency-portfolio'),
+      listed.filter(
+        (t) =>
+          t.kind === 'site' &&
+          templateSubcategories(t).some((s) => s.slug === 'portfolio'),
+      ).length + stylesIn('agency-portfolio'),
     );
     type(category, 'websites/shopify');
     assert.deepEqual(
@@ -329,9 +338,11 @@ describe('the template briefs the build writes', () => {
       }
       assert.equal(
         files.length,
+        // Hidden styles and designs keep their briefs (D253, D254).
         listed.length +
-          styles.length +
-          DESIGN_TEMPLATE_INDEX.filter((t) => t.mergedInto).length,
+          STYLE_GALLERY_INDEX_ALL.length +
+          DESIGN_TEMPLATE_INDEX.filter((t) => t.mergedInto).length +
+          Object.keys(CURATION.designs).length,
       );
       const style = JSON.parse(
         readFileSync(

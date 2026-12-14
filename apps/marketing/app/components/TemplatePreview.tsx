@@ -11,8 +11,18 @@ import type { PreviewBlock, PreviewSpec } from '../template-preview.ts';
  * Hidden from assistive technology: it is an illustration, and the card
  * around it says in words what it is.
  */
-export function TemplatePreview({ spec }: { spec: PreviewSpec }) {
-  const c = spec.colors;
+export function TemplatePreview({
+  spec,
+  wire = false,
+}: {
+  spec: PreviewSpec;
+  /**
+   * Its layout alone, in grays and the system face, with a crossed box for
+   * its image: the home page's "But..." (D258).
+   */
+  wire?: boolean;
+}) {
+  const c = wire ? WIRE_COLORS : spec.colors;
   const vars = {
     '--tp-bg': c.background,
     '--tp-fg': c.foreground,
@@ -25,12 +35,14 @@ export function TemplatePreview({ spec }: { spec: PreviewSpec }) {
     '--tp-accent': c.accent,
     '--tp-border': c.border,
     '--tp-radius': spec.radius,
-    '--tp-display': spec.display,
-    '--tp-body': spec.body,
+    '--tp-display': wire ? WIRE_FACE : spec.display,
+    '--tp-body': wire ? WIRE_FACE : spec.body,
   } as CSSProperties;
   const nav = spec.blocks.find(
     (b): b is Extract<PreviewBlock, { kind: 'nav' }> => b.kind === 'nav',
   );
+  if (spec.image)
+    return <ImageLed spec={spec} vars={vars} links={nav?.links} wire={wire} />;
   const rest = spec.blocks.filter((b) => b.kind !== 'nav');
 
   const content = rest.map((block, i) => (
@@ -68,6 +80,81 @@ export function TemplatePreview({ spec }: { spec: PreviewSpec }) {
             {content}
           </>
         )}
+      </div>
+    </div>
+  );
+}
+
+/** The grays a wireframe is drawn in (D258). */
+const WIRE_COLORS: PreviewSpec['colors'] = {
+  background: '#ececec',
+  foreground: '#8c8c8c',
+  card: '#e0e0e0',
+  cardForeground: '#8c8c8c',
+  muted: '#e0e0e0',
+  mutedForeground: '#a3a3a3',
+  primary: '#bdbdbd',
+  onPrimary: '#f5f5f5',
+  accent: '#bdbdbd',
+  border: '#cfcfcf',
+};
+
+const WIRE_FACE = 'system-ui, sans-serif';
+
+/**
+ * A design made around one image (D264): the image fills the frame, with
+ * the page's tiny nav over it and its own headline, copy and action.
+ */
+function ImageLed({
+  spec,
+  vars,
+  links = [],
+  wire,
+}: {
+  spec: PreviewSpec;
+  vars: CSSProperties;
+  links?: string[];
+  wire: boolean;
+}) {
+  const image = spec.image!;
+  return (
+    <div
+      className={`tp tp--image${wire ? ' tp--wire' : ''}`}
+      style={vars}
+      aria-hidden="true"
+    >
+      {wire ? (
+        <span className="tp__photo tp__photo--wire" />
+      ) : (
+        <img
+          className="tp__photo"
+          src={image.src}
+          srcSet={image.srcSet}
+          sizes="(min-width: 960px) 50vw, 100vw"
+          alt=""
+          loading="lazy"
+          decoding="async"
+        />
+      )}
+      <div className="tp__page">
+        <div className="tp__nav tp__nav--over">
+          <b className="tp__brand">{spec.name}</b>
+          <span className="tp__links">
+            {links.map((link) => (
+              <span key={link}>{link}</span>
+            ))}
+          </span>
+          <span className="tp__button tp__button--sm">{spec.cta}</span>
+        </div>
+        <div className="tp__hero tp__hero--image">
+          <div className="tp__hero-copy">
+            <b className="tp__headline">{spec.headline}</b>
+            <span className="tp__sub">{spec.sub}</span>
+            <span className="tp__actions">
+              <span className="tp__button">{spec.cta}</span>
+            </span>
+          </div>
+        </div>
       </div>
     </div>
   );

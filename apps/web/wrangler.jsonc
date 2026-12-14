@@ -103,6 +103,15 @@
     // that leaves this unset sends them to its own address (D97).
     "VIBLD_REFERRAL_ORIGIN": "https://vibld.com",
 
+    // Where the email about a site's new form responses links to (D281,
+    // worker/site-forms.ts): the builder, on the project's Forms tab.
+    "VIBLD_APP_ORIGIN": "https://app.vibld.com",
+    // Visitor payments through Stripe Connect (D282, worker/visitor-payments.ts).
+    // "on" once vibld's Stripe account is signed up to Connect in Stripe's
+    // Dashboard; until then every Connect call would fail, so the Payments
+    // tab says payments are not set up yet.
+    "VIBLD_VISITOR_PAYMENTS": "off",
+
     // The token OpenAI's plugin portal checks at
     // /.well-known/openai-apps-challenge before it connects the ChatGPT
     // listing to /mcp (D220, worker/openai-apps.ts). Public by design. Kept
@@ -309,6 +318,16 @@
       "namespace_id": "1015",
       "simple": { "limit": 6, "period": 60 },
     },
+    // A visitor starting a payment on a published site (D282,
+    // GET /api/pay/:id), per address with no identity. Each one creates a
+    // Checkout Session in the site owner's Stripe account; a person paying
+    // stays well inside ten a minute, and a crawler following links does
+    // not fill the owner's account with them.
+    {
+      "name": "PAY_BURST",
+      "namespace_id": "1016",
+      "simple": { "limit": 10, "period": 60 },
+    },
   ],
 
   // Cloudflare Browser Rendering, for the MCP server's take_screenshot
@@ -386,6 +405,10 @@
   // custom domain plan check (D189, `sweepLapsedDomains`), on its own so
   // its D1 queries are an invocation of their own. The third clears
   // assistants' editing-call records past their 24 hours (D201,
-  // `McpCallStore.sweep`).
-  "triggers": { "crons": ["17 9 * * *", "47 9 * * *", "*/15 * * * *"] },
+  // `McpCallStore.sweep`). The fourth emails owners about new responses to
+  // their sites' forms (D281, `sendFormEmails`), once a minute so an email
+  // follows a response closely and a burst of them is one email.
+  "triggers": {
+    "crons": ["17 9 * * *", "47 9 * * *", "*/15 * * * *", "* * * * *"],
+  },
 }

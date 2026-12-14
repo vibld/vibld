@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { EventPassStore } from '../worker/event-pass.ts';
 import { describe, it } from 'node:test';
 
 import { revisionFor } from '@vibld/core';
@@ -361,6 +362,48 @@ describe('the limit on active projects', () => {
     assert.equal((await post(BOB)).status, 403, 'a free account made a fourth');
   });
 
+  it('does not count a project with an Event pass in force (D297)', async () => {
+    const w = world();
+    const made: { id: string }[] = [];
+    for (let n = 0; n < 3; n += 1) made.push(await create(w, ALICE));
+    await new EventPassStore(w.db).record(
+      'cs_pass',
+      ALICE,
+      made[0]!.id,
+      new Date().toISOString(),
+    );
+    await create(w, ALICE);
+    const listed = await w.call(ALICE, 'GET', '/api/projects');
+    assert.equal(listed.body.projects.length, 4);
+    assert.equal(listed.body.limits.active, 3);
+    const passed = listed.body.projects.find(
+      (project: { id: string }) => project.id === made[0]!.id,
+    );
+    assert.match(passed.eventPass.endsAt, /^\d{4}-/);
+    const refused = await w.call(ALICE, 'POST', '/api/projects', {});
+    assert.equal(refused.body.code, 'project-limit');
+  });
+
+  it('brings back a project with an Event pass in force at the limit (D297)', async () => {
+    const w = world();
+    const passed = await create(w, ALICE);
+    await new EventPassStore(w.db).record(
+      'cs_pass',
+      ALICE,
+      passed.id,
+      new Date().toISOString(),
+    );
+    await w.call(ALICE, 'PATCH', `/api/projects/${passed.id}`, {
+      archived: true,
+    });
+    for (let n = 0; n < 3; n += 1) await create(w, ALICE);
+    const back = await w.call(ALICE, 'PATCH', `/api/projects/${passed.id}`, {
+      archived: false,
+    });
+    assert.equal(back.status, 200);
+    assert.equal(back.body.project.archived, false);
+  });
+
   it('frees a slot when a project is archived, and archiving is never limited', async () => {
     const w = world();
     const made = [];
@@ -644,6 +687,128 @@ describe('what a project remembers', () => {
       seo: { image: 'https://cdn.example.com/og.png' },
     });
     assert.equal(ok.body.project.seo.image, 'https://cdn.example.com/og.png');
+  });
+
+  it('switches the "Built with vibld" badge on its site off and on (D237)', async () => {
+    const w = world();
+    const made = await create(w, ALICE);
+    const url = `/api/projects/${made.id}`;
+    const fresh = await w.call(ALICE, 'GET', url);
+    assert.equal(fresh.body.project.badge, true);
+    const off = await w.call(ALICE, 'PATCH', url, { badge: false });
+    assert.equal(off.status, 200);
+    assert.equal(off.body.project.badge, false);
+    const on = await w.call(ALICE, 'PATCH', url, { badge: true });
+    assert.equal(on.body.project.badge, true);
+    const refused = await w.call(ALICE, 'PATCH', url, { badge: 'no' });
+    assert.equal(refused.status, 400);
+    const other = await w.call(BOB, 'PATCH', url, { badge: false });
+    assert.equal(other.status, 404);
+    const after = await w.call(ALICE, 'GET', url);
+    assert.equal(after.body.project.badge, true);
+  });
+
+  it('makes its site invite-only by a private link or a password (D295)', async () => {
+    const w = world();
+    const made = await create(w, ALICE);
+    const url = `/api/projects/${made.id}`;
+    const fresh = await w.call(ALICE, 'GET', url);
+    assert.deepEqual(fresh.body.project.access, {
+      mode: 'public',
+      passwordSet: false,
+      linkKey: null,
+      link: null,
+    });
+
+    // No password yet: refused, and nothing else in the save is written.
+    const early = await w.call(ALICE, 'PATCH', url, {
+      name: 'Renamed',
+      access: { mode: 'password' },
+    });
+    assert.equal(early.status, 400);
+    assert.match(early.body.error, /Set a password/);
+    assert.notEqual(
+      (await w.call(ALICE, 'GET', url)).body.project.name,
+      'Renamed',
+    );
+    for (const access of [
+      { mode: 'secret' },
+      { password: 'short' },
+      { newLink: false },
+      'link',
+    ]) {
+      const refused = await w.call(ALICE, 'PATCH', url, { access });
+      assert.equal(refused.status, 400, JSON.stringify(access));
+    }
+
+    const locked = await w.call(ALICE, 'PATCH', url, {
+      access: { mode: 'password', password: 'june wedding' },
+    });
+    assert.equal(locked.status, 200);
+    assert.deepEqual(locked.body.project.access, {
+      mode: 'password',
+      passwordSet: true,
+      linkKey: null,
+      link: null,
+    });
+    const row = await w.db
+      .prepare(
+        `SELECT site_password_hash, site_link_key FROM projects WHERE id = ?1`,
+      )
+      .bind(made.id)
+      .first<{ site_password_hash: string; site_link_key: string | null }>();
+    assert.match(row!.site_password_hash, /^pbkdf2-sha256\$/);
+    assert.equal(row!.site_password_hash.includes('june'), false);
+    assert.equal(row!.site_link_key, null);
+
+    // Published, the link is the site's address with its key.
+    await w.db
+      .prepare(
+        `INSERT INTO published_projects (slug, project_id, user_id, created_at, updated_at)
+           VALUES ('acme', ?1, ?2, 'now', 'now')`,
+      )
+      .bind(made.id, ALICE)
+      .run();
+    const linked = await w.call(ALICE, 'PATCH', url, {
+      access: { mode: 'link' },
+    });
+    const link: string = linked.body.project.access.link;
+    assert.match(link, /^https:\/\/acme\.vibld-preview\.dev\/\?key=[\w-]{32}$/);
+    assert.equal(linked.body.project.access.passwordSet, true);
+    // Switching back keeps the link; a new one replaces it.
+    await w.call(ALICE, 'PATCH', url, { access: { mode: 'public' } });
+    const again = await w.call(ALICE, 'PATCH', url, {
+      access: { mode: 'link' },
+    });
+    assert.equal(again.body.project.access.link, link);
+    const renewed = await w.call(ALICE, 'PATCH', url, {
+      access: { newLink: true },
+    });
+    assert.notEqual(renewed.body.project.access.link, link);
+    assert.equal(renewed.body.project.access.mode, 'link');
+
+    const other = await w.call(BOB, 'PATCH', url, {
+      access: { mode: 'public' },
+    });
+    assert.equal(other.status, 404);
+  });
+
+  it("switches vibld's affiliate tags on its site off and on (D263)", async () => {
+    const w = world();
+    const made = await create(w, ALICE);
+    const url = `/api/projects/${made.id}`;
+    const fresh = await w.call(ALICE, 'GET', url);
+    assert.equal(fresh.body.project.affiliate, true);
+    const off = await w.call(ALICE, 'PATCH', url, { affiliate: false });
+    assert.equal(off.status, 200);
+    assert.equal(off.body.project.affiliate, false);
+    assert.equal(off.body.project.badge, true);
+    const refused = await w.call(ALICE, 'PATCH', url, { affiliate: 'no' });
+    assert.equal(refused.status, 400);
+    const other = await w.call(BOB, 'PATCH', url, { affiliate: true });
+    assert.equal(other.status, 404);
+    const after = await w.call(ALICE, 'GET', url);
+    assert.equal(after.body.project.affiliate, false);
   });
 
   it('orders the list by when each project was last opened', async () => {
@@ -1558,6 +1723,109 @@ describe('editing files with no build (D190)', () => {
     assert.match(malformed.body.error, /"dryRun" must be true or false/);
   });
 
+  it('holds a content file to the schema beside it (D218)', async () => {
+    const w = world();
+    const project = await built(w);
+    const path = `/api/projects/${project.id}/files`;
+    const schema = {
+      path: 'content/menu.schema.json',
+      content: JSON.stringify({
+        type: 'object',
+        required: ['heading'],
+        properties: { heading: { type: 'string', minLength: 1 } },
+      }),
+    };
+    const unfit = await w.call(ALICE, 'PUT', path, {
+      base: 'r1',
+      files: [schema, { path: 'content/menu.json', content: '{"heading":""}' }],
+    });
+    assert.equal(unfit.status, 422);
+    assert.equal(
+      unfit.body.error,
+      'content/menu.json does not fit content/menu.schema.json: heading cannot be empty.',
+    );
+    const broken = await w.call(ALICE, 'PUT', path, {
+      base: 'r1',
+      files: [schema, { path: 'content/menu.json', content: '{' }],
+    });
+    assert.equal(broken.status, 422);
+    assert.match(broken.body.error, /content\/menu\.json is not valid JSON/);
+    assert.equal(await edits(w), 0);
+
+    const fits = await w.call(ALICE, 'PUT', path, {
+      base: 'r1',
+      files: [
+        schema,
+        { path: 'content/menu.json', content: '{"heading":"Lunch"}\n' },
+      ],
+    });
+    assert.equal(fits.status, 200, JSON.stringify(fits.body));
+  });
+
+  it('writes the module of a Markdown collection, and holds its records (D241)', async () => {
+    const w = world();
+    const project = await built(w);
+    const path = `/api/projects/${project.id}/files`;
+    const schema = {
+      path: 'src/content/posts.schema.json',
+      content: JSON.stringify({
+        type: 'array',
+        items: {
+          type: 'object',
+          required: ['slug', 'title'],
+          properties: { slug: { type: 'string' }, title: { type: 'string' } },
+        },
+      }),
+    };
+    const bad = await w.call(ALICE, 'PUT', path, {
+      base: 'r1',
+      files: [schema, { path: 'src/content/posts/Hi.md', content: 'title: x' }],
+    });
+    assert.equal(bad.status, 422);
+    assert.match(bad.body.error, /src\/content\/posts\/ does not fit/);
+
+    const fits = await w.call(ALICE, 'PUT', path, {
+      base: 'r1',
+      files: [
+        schema,
+        {
+          path: 'src/content/posts/hello.md',
+          content: '---\ntitle: "Hello"\n---\n\nHi.\n',
+        },
+      ],
+    });
+    assert.equal(fits.status, 200, JSON.stringify(fits.body));
+    const module = fits.body.snapshot.files.find(
+      (file: { path: string }) => file.path === 'src/content/posts/index.ts',
+    );
+    assert.match(module?.content ?? '', /"hello": record0/);
+    // The module imports the Markdown file, so the edit adds it (Codex
+    // review of internal PR 440).
+    assert.ok(
+      fits.body.snapshot.files.some(
+        (file: { path: string }) => file.path === 'src/lib/markdown.tsx',
+      ),
+    );
+
+    // Deleting a record alone is held to the schema too (Codex review of
+    // internal PR 440): here, below its minItems.
+    const atLeastOne = {
+      ...schema,
+      content: JSON.stringify({ ...JSON.parse(schema.content), minItems: 1 }),
+    };
+    const set = await w.call(ALICE, 'PUT', path, {
+      base: fits.body.snapshot.revision,
+      files: [atLeastOne],
+    });
+    assert.equal(set.status, 200, JSON.stringify(set.body));
+    const emptied = await w.call(ALICE, 'PUT', path, {
+      base: set.body.snapshot.revision,
+      delete: ['src/content/posts/hello.md'],
+    });
+    assert.equal(emptied.status, 422);
+    assert.match(emptied.body.error, /needs at least 1/);
+  });
+
   it('reads the accepted code or a checkpoint, and nothing else', async () => {
     const w = world();
     const empty = await create(w, ALICE);
@@ -1809,6 +2077,11 @@ describe("a project's publish history (D219)", () => {
     assert.equal('generation' in listed.body.publishes[0], false);
     assert.equal(listed.body.publishes[0].slug, 'bakery');
     assert.equal(listed.body.publishes[0].publishedAt, now.toISOString());
+    // Where the site is, for a builder that lost a publish's reply (D239).
+    assert.equal(
+      listed.body.publishes[0].url,
+      'https://bakery.vibld-preview.dev/',
+    );
   });
 
   it("answers 404 on somebody else's project, and forgets it with the project", async () => {

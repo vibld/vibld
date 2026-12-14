@@ -109,6 +109,9 @@ for (const id of ids) {
       'margin-top:12px;font:600 18px system-ui,sans-serif;opacity:.7';
     left.append(mark);
     const right = preview.cloneNode(true);
+    // A design's own image (D264) loads lazily on its page; here it is
+    // wanted at once.
+    for (const img of right.querySelectorAll('img')) img.loading = 'eager';
     right.style.cssText +=
       ';width:100%;border-radius:14px;box-shadow:0 20px 50px rgb(0 0 0 / .25)';
     card.append(left, right);
@@ -120,6 +123,11 @@ for (const id of ids) {
     continue;
   }
   await page.evaluate(() => document.fonts.ready);
+  await page.waitForFunction(() =>
+    [...document.querySelectorAll('#og img')].every(
+      (img) => img.complete && img.naturalWidth > 0,
+    ),
+  );
   const png = await page.screenshot({
     clip: { x: 0, y: 0, width: 1200, height: 630 },
   });

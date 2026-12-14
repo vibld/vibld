@@ -1886,6 +1886,28 @@ workflow like every other migration. The two rate limits are declared in
 `wrangler.jsonc` and need nothing provisioned. Nothing else: the routes use
 the D1, R2 and service bindings the Worker already has.
 
+## Forms on published sites (docs/decisions.md D281)
+
+A published site posts a form to `/__vibld/forms/<name>` on its own address,
+and apps/publish keeps the response in `form_submissions`
+(`migrations/0061_form_submissions.sql`; the contract is
+`packages/core/src/site-forms.ts`). This Worker is the owner's side
+(`worker/site-forms.ts`):
+
+- `GET /api/projects/:id/forms` lists each form with its count and one page
+  of responses, newest first; `PATCH` with `{ "email": false }` stops the
+  email; `DELETE ?id=` or `?form=` removes responses.
+- `GET /api/projects/:id/forms/export` downloads every response as CSV, or
+  JSON with `format=json`.
+- The fourth Cron Trigger (`* * * * *`) runs `sendFormEmails`: one email per
+  project per minute, through Resend, to the owner's primary address from
+  Clerk. It needs `RESEND_API_KEY` and `CLERK_SECRET_KEY`, which this Worker
+  already has; without them responses are kept and not emailed. The From
+  address is `VIBLD_FORMS_FROM` (default `forms@notifications.vibld.com`)
+  and the link goes to `VIBLD_APP_ORIGIN`.
+
+The builder's Forms tab (`src/components/FormsPanel.tsx`) is the inbox.
+
 ## Media library
 
 `/api/media` (`worker/media-handlers.ts`, `worker/media-store.ts`) is the

@@ -49,18 +49,40 @@ export interface TemplateSubcategory {
 
 /** In the order a gallery lists them. */
 export const TEMPLATE_SUBCATEGORIES: readonly TemplateSubcategory[] = [
+  // The Cinematic Hero series vibld wrote itself (D256), listed first.
+  {
+    slug: 'cinematic',
+    label: 'Cinematic',
+    group: 'websites',
+    categories: ['cinematic'],
+  },
   {
     slug: 'portfolio',
     label: 'Portfolio',
     group: 'websites',
     styleGroups: ['agency-portfolio'],
     categories: ['portfolio'],
+    ids: ['monolith-studio'],
   },
   {
     slug: 'services',
     label: 'Local services',
     group: 'websites',
     categories: ['services'],
+    ids: ['ember-route', 'arched-retreat'],
+  },
+  // The niche site series vibld wrote itself (D283, D284).
+  {
+    slug: 'community',
+    label: 'Community',
+    group: 'websites',
+    categories: ['community'],
+  },
+  {
+    slug: 'real-estate',
+    label: 'Real estate',
+    group: 'websites',
+    categories: ['real-estate'],
   },
   {
     slug: 'ecommerce',
@@ -68,6 +90,13 @@ export const TEMPLATE_SUBCATEGORIES: readonly TemplateSubcategory[] = [
     group: 'websites',
     styleGroups: ['ecommerce'],
     categories: ['ecommerce'],
+    ids: [
+      'passcode-drop',
+      'obsidian-ring',
+      'gilded-drone-bee',
+      'berry-milk',
+      'stormline-drone',
+    ],
   },
   {
     slug: 'shopify',
@@ -89,6 +118,7 @@ export const TEMPLATE_SUBCATEGORIES: readonly TemplateSubcategory[] = [
       'marketing-tools',
       'collaboration',
     ],
+    ids: ['curious-cat', 'neuro-gym', 'invisible-threat', 'halcyon'],
   },
   {
     slug: 'design-tools',
@@ -110,6 +140,7 @@ export const TEMPLATE_SUBCATEGORIES: readonly TemplateSubcategory[] = [
     group: 'websites',
     styleGroups: ['fintech'],
     categories: ['fintech'],
+    ids: ['ledger-black'],
   },
   {
     slug: 'productivity',
@@ -132,6 +163,7 @@ export const TEMPLATE_SUBCATEGORIES: readonly TemplateSubcategory[] = [
     group: 'websites',
     styleGroups: ['ai'],
     categories: ['ai-product', 'automation'],
+    ids: ['orbital', 'form-function'],
   },
   {
     slug: 'landing-page',
@@ -144,6 +176,7 @@ export const TEMPLATE_SUBCATEGORIES: readonly TemplateSubcategory[] = [
       'general-saas',
       'boilerplate',
     ],
+    ids: ['isle-of-dusk', 'airborne', 'northbound'],
   },
   { slug: 'blog', label: 'Blog', group: 'websites', categories: ['blog'] },
   {
@@ -152,13 +185,28 @@ export const TEMPLATE_SUBCATEGORIES: readonly TemplateSubcategory[] = [
     group: 'websites',
     styleGroups: ['media-publishing'],
     categories: ['editorial', 'documentation'],
+    ids: ['quiet-editorial'],
   },
-  { slug: 'music', label: 'Music', group: 'websites', categories: ['music'] },
+  {
+    slug: 'music',
+    label: 'Music',
+    group: 'websites',
+    categories: ['music'],
+    ids: ['groove-archive', 'heatwave'],
+  },
   {
     slug: 'events',
     label: 'Events',
     group: 'websites',
     categories: ['events'],
+    ids: ['heatwave', 'phoenix-ignite', 'endless-run', 'neon-outrider'],
+  },
+  // Life events other than weddings (D296).
+  {
+    slug: 'celebrations',
+    label: 'Celebrations',
+    group: 'websites',
+    categories: ['celebrations'],
   },
   {
     slug: 'resume',

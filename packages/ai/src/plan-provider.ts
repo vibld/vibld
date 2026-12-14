@@ -31,6 +31,14 @@ import type { StylePresetId } from './style-presets.ts';
 import { patternGuidance } from './patterns.ts';
 import { backdropGuidance } from './backdrops.ts';
 import { sceneGuidance } from './scenes.ts';
+import { figureGuidance } from './figures.ts';
+import { languageGuidance } from './languages.ts';
+import { collectionGuidance } from './collections.ts';
+import { bookingGuidance } from './booking.ts';
+import { bookingNativeGuidance } from './booking-native.ts';
+import { localBusinessGuidance } from './local-business.ts';
+import { menuGuidance } from './menus.ts';
+import { quoteGuidance } from './quotes.ts';
 import { motionGuidance } from './motion.ts';
 import { surfaceGuidance } from './surfaces.ts';
 import { stockPhotoSection } from './stock-photos.ts';
@@ -878,6 +886,43 @@ Preserve anything the request does not ask you to change.`,
   // offered only when the request asks for 3D or names one.
   const scenes = sceneGuidance(request.prompt);
   if (scenes) parts.push(scenes);
+
+  // Interactive figures are on the same terms (D246): the engine is a
+  // templated file, offered only when the request asks for a figure.
+  const figures = figureGuidance(request.prompt);
+  if (figures) parts.push(figures);
+
+  // A site in several languages (D210): the routing, links, switcher and
+  // hreflang are a templated file on the same terms, offered only when the
+  // request asks for more than one language.
+  const languages = languageGuidance(request.prompt);
+  if (languages) parts.push(languages);
+
+  // Like items that each get a page (D211): a content collection the owner
+  // edits in the Content tab, one template page, and slugs that keep their
+  // old addresses. Offered only when the request asks for such items.
+  const collections = collectionGuidance(request.prompt);
+  if (collections) parts.push(collections);
+
+  // A service business's site (D300, D303): its facts as one content
+  // file, its structured data, map and call links, and booking through the
+  // owner's own booking tool. Offered only when the request is for one.
+  const local = localBusinessGuidance(request.prompt);
+  if (local) parts.push(local);
+  // A request for bookings the site takes itself gets native booking on
+  // the owner's Supabase instead of the embed.
+  const booking =
+    bookingNativeGuidance(request.prompt) ?? bookingGuidance(request.prompt);
+  if (booking) parts.push(booking);
+  // A food or drink menu (D301): a collection the owner edits, with its
+  // structured data, a print view and a QR code to it.
+  const menus = menuGuidance(request.prompt);
+  if (menus) parts.push(menus);
+  // A trade's quote requests (D304): an estimate from the owner's prices
+  // and a request form to the Forms tab, where each is marked quoted, won
+  // or lost.
+  const quotes = quoteGuidance(request.prompt);
+  if (quotes) parts.push(quotes);
 
   // A diagram is its own deliverable rather than a treatment of the page, so
   // it is not suppressed by a preset either. The craft rules are what stop

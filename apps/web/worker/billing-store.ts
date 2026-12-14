@@ -12,6 +12,7 @@ import {
   CLEARED_PAYMENT_SQL,
   PURCHASE_BARRIER_SQL,
 } from './purchase-barrier.ts';
+import { EventPassStore } from './event-pass.ts';
 
 export interface SubscriptionRecord {
   stripeSubscriptionId: string;
@@ -1127,6 +1128,31 @@ export class BillingStore {
       if (!row) return false;
     }
     return true;
+  }
+
+  /**
+   * Record an Event pass bought with a settled Checkout (D297). Its credit
+   * is the top-up `recordTopup` records under the same session.
+   */
+  async recordEventPass(
+    stripeCheckoutSessionId: string,
+    userId: string,
+    projectId: string,
+  ): Promise<void> {
+    await new EventPassStore(this.#db).record(
+      stripeCheckoutSessionId,
+      userId,
+      projectId,
+      new Date().toISOString(),
+    );
+  }
+
+  /** End the Event pass a refunded or disputed Checkout bought, if any. */
+  async revokeEventPass(stripeCheckoutSessionId: string): Promise<void> {
+    await new EventPassStore(this.#db).revoke(
+      stripeCheckoutSessionId,
+      new Date().toISOString(),
+    );
   }
 
   async recordTopup(

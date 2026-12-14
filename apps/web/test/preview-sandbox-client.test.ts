@@ -194,6 +194,30 @@ describe('startSandboxPreview', () => {
     });
   });
 
+  it('names the project, so the sandbox has its keys (D193)', async () => {
+    const bodies: unknown[] = [];
+    const fetchImpl = (async (_url: string, init?: RequestInit) => {
+      bodies.push(JSON.parse(String(init?.body)));
+      return new Response(JSON.stringify({ status: 'installing' }), {
+        status: 200,
+      });
+    }) as unknown as typeof fetch;
+    await startSandboxPreview(
+      [{ path: 'src/App.tsx', content: 'x' }],
+      fetchImpl,
+      async () => null,
+      'r1',
+      'p1',
+    );
+    assert.deepEqual(bodies, [
+      {
+        files: [{ path: 'src/App.tsx', content: 'x' }],
+        revision: 'r1',
+        projectId: 'p1',
+      },
+    ]);
+  });
+
   it('surfaces the server error message rather than failing opaquely', async () => {
     await assert.rejects(
       () =>

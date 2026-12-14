@@ -5,6 +5,7 @@ import {
   fetchDomain,
   recheckDomain,
 } from '../generation/domain-client.ts';
+import { EventPassOffer } from './EventPassOffer.tsx';
 import type {
   DnsRecord,
   DomainResult,
@@ -296,9 +297,13 @@ export function CustomDomain({ projectId }: { projectId: string }) {
           ) : null}
         </form>
       ) : (
-        <p className="pane-note">
-          Use your own domain with the Build or Ship plan.
-        </p>
+        <>
+          <p className="pane-note">
+            Use your own domain with the Build or Ship plan, or with an Event
+            pass for this site.
+          </p>
+          <EventPassOffer projectId={projectId} />
+        </>
       )}
       {error ? (
         <p className="pane-note pane-note--error" role="alert">

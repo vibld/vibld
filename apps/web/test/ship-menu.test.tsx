@@ -161,6 +161,23 @@ describe('the Ship menu', () => {
     view.unmount();
   });
 
+  it('offers 12 more months on a project with an Event pass (D297)', async () => {
+    serving(BOUND);
+    const view = await mount(
+      <ShipMenu
+        project={{
+          ...PROJECT,
+          eventPass: { endsAt: '2027-10-27T00:00:00.000Z' },
+        }}
+        snapshot={SNAPSHOT}
+      />,
+    );
+    await view.open();
+    assert.match(view.text(), /Event pass until October 27, 2027/);
+    assert.ok(view.buttons().includes('Add 12 months'), view.buttons().join());
+    view.unmount();
+  });
+
   it('says what it controls and whether it is open, for a screen reader', async () => {
     serving(BOUND);
     const view = await mount(

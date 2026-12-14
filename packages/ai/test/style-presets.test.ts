@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+  LISTED_STYLE_PRESETS,
   MAX_SUGGESTED_STYLES,
   PRESET_MOODS,
+  RETIRED_STYLE_PRESETS,
   STYLE_MOODS,
   STYLE_PRESETS,
   findStylePreset,
@@ -36,6 +38,29 @@ describe('the preset set', () => {
       assert.ok(preset.name.length > 0);
       assert.ok(preset.description.length > 0);
     }
+  });
+});
+
+describe('retired presets (D255)', () => {
+  it('retires Neumorphism and Gradient rich, and lists the other twenty-two', () => {
+    assert.deepEqual([...RETIRED_STYLE_PRESETS], ['neumorphism', 'gradient']);
+    assert.equal(LISTED_STYLE_PRESETS.length, 22);
+    for (const preset of LISTED_STYLE_PRESETS)
+      assert.equal(RETIRED_STYLE_PRESETS.has(preset.id), false, preset.id);
+  });
+
+  it('keeps a retired preset building for a project that chose it', () => {
+    for (const id of RETIRED_STYLE_PRESETS) {
+      assert.equal(isStylePresetId(id), true);
+      assert.ok(styleDirection(id), id);
+    }
+  });
+
+  it('never suggests a retired preset', () => {
+    // Both carry calm or playful, so these requests would have named them.
+    for (const text of ['A calm wellness site', 'A playful, colorful shop'])
+      for (const id of suggestStyles(text))
+        assert.equal(RETIRED_STYLE_PRESETS.has(id), false, `${text}: ${id}`);
   });
 });
 
@@ -190,7 +215,7 @@ describe('style moods (D76)', () => {
 
   it('carries every mood on at least two presets, so a filter never shows one', () => {
     for (const { id } of STYLE_MOODS) {
-      const count = STYLE_PRESETS.filter((preset) =>
+      const count = LISTED_STYLE_PRESETS.filter((preset) =>
         PRESET_MOODS[preset.id].includes(id),
       ).length;
       assert.ok(count >= 2, `${id} is on ${count} preset(s)`);

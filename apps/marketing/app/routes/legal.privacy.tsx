@@ -46,6 +46,8 @@ export default function Privacy() {
           <strong>Standing instructions and style preferences</strong>, which
           are kept in your browser (see the{' '}
           <a href="/legal/cookies">Cookie Notice</a>) and sent with each run.
+          They are also stored with each project&apos;s settings on vibld&apos;s
+          servers, in Cloudflare D1.
         </li>
         <li>
           <strong>Your project&apos;s files.</strong> Every version a run

@@ -270,9 +270,11 @@ const BOOTSTRAP = `(function () {
       return order;
     }
     // A stylesheet the page is handed names files by their paths too
-    // (\`url(/hero.png)\`), which are served in it before it is.
+    // (\`url(/hero.png)\`), and so does a public HTML page it frames (a
+    // figure's \`<script src="/colorfigures/core.js">\`, D246), which are
+    // served in it before it is.
     dependenciesFirst(sheets, function (asset) { return asset.path; }, function (asset) { return texts[asset.path]; }).forEach(function (asset) {
-      var url = URL.createObjectURL(new Blob([served(texts[asset.path])], { type: 'text/css' }));
+      var url = URL.createObjectURL(new Blob([served(texts[asset.path])], { type: /\\.html?$/i.test(asset.path) ? 'text/html' : 'text/css' }));
       serveAsset(asset, url);
     });
     function served(text) {
@@ -366,7 +368,7 @@ const BOOTSTRAP = `(function () {
     (data.assets || []).forEach(function (asset) {
       if (asset && typeof asset.path === 'string' && asset.blob instanceof Blob) {
         urls[asset.path] = URL.createObjectURL(asset.blob);
-        if (asset.blob.type === 'text/css' && asset.blob.text) {
+        if ((asset.blob.type === 'text/css' || asset.blob.type === 'text/html') && asset.blob.text) {
           reading.push(asset.blob.text().then(function (text) {
             texts[asset.path] = text;
           }, function () {}));

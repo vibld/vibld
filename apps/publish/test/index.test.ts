@@ -1,9 +1,15 @@
+import { randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import worker, { type Env } from '../worker/index.ts';
+import { DISCLOSURE_ID } from '../worker/affiliate.ts';
+import { BADGE_HREF, injectBadge } from '../worker/badge.ts';
+import { RENDER_HEADER } from '../worker/prerender.ts';
 import { PublishStore } from '../worker/publish-store.ts';
+import { ACCESS_PATH } from '../worker/access.ts';
+import { hashSitePassword } from '@vibld/core';
 import { InMemoryR2Bucket } from './fakes/memory-r2.ts';
 import { SqliteD1Database } from './fakes/sqlite-d1.ts';
 
@@ -654,15 +660,16 @@ describe('apps/publish Worker: public serving', () => {
       assert.match(body, /href="https:\/\/acme\.vibld-preview\.dev\/menu"/);
     });
 
-    it('leaves a 404 page and non-HTML files as they are', async () => {
+    it("leaves a 404 page's head and non-HTML files as they are", async () => {
       const env = await spaEnv([
         { path: 'index.html', content: SHELL },
         { path: '404.html', content: SHELL },
         { path: 'app.js', content: '<head></head>' },
       ]);
+      // The badge is on every page of the site (D237), its 404 page too.
       assert.equal(
         (await html(env, 'acme.vibld-preview.dev', '/gone.html')).body,
-        SHELL,
+        injectBadge(SHELL),
       );
       assert.equal(
         (await html(env, 'acme.vibld-preview.dev', '/app.js')).body,
@@ -806,6 +813,256 @@ describe('apps/publish Worker: public serving', () => {
         env,
       );
       assert.equal(page.headers.get('x-robots-tag'), null);
+    });
+
+    it('shows "Built with vibld" on every page unless the owner switched it off (D237)', async () => {
+      const env = await spaEnv([
+        { path: 'index.html', content: SHELL },
+        { path: 'about.html', content: SHELL },
+        { path: 'app.js', content: '</body>' },
+      ]);
+      await ownerSeo(env, {});
+      const host = 'acme.vibld-preview.dev';
+      const badges = (body: string) => body.split(BADGE_HREF).length - 1;
+      for (const path of ['/', '/about', '/menu']) {
+        const { body } = await html(env, host, path);
+        assert.equal(badges(body), 1, path);
+        assert.match(body, /Built with vibld<\/a><\/body>/);
+      }
+      // Not in a script or a style sheet, and not in the page the renderer
+      // asks for, whose render gets the badge as it is served.
+      assert.equal((await html(env, host, '/app.js')).body, '</body>');
+      const forRenderer = await worker.fetch(
+        publicRequest(host, '/', {
+          accept: 'text/html',
+          [RENDER_HEADER]: '1',
+        }),
+        env,
+      );
+      assert.equal(badges(await forRenderer.text()), 0);
+      // Switched off, it is gone at once, with no publish.
+      const db = env.DB as SqliteD1Database;
+      await db
+        .prepare(`UPDATE projects SET badge_hidden = 1 WHERE id = 'p1'`)
+        .run();
+      assert.equal(badges((await html(env, host, '/')).body), 0);
+    });
+
+    describe('an invite-only site (D196, D295)', () => {
+      const host = 'acme.vibld-preview.dev';
+      const cookieOf = (response: Response) =>
+        (response.headers.get('set-cookie') ?? '').split(';')[0]!;
+
+      it('lets in a visitor with the private link, and drops the key from the address', async () => {
+        const env = await spaEnv();
+        await ownerSeo(env, {
+          site_access: 'link',
+          site_link_key: 'k'.repeat(32),
+        });
+        const shut = await worker.fetch(
+          publicRequest(host, '/', { accept: 'text/html' }),
+          env,
+        );
+        assert.equal(shut.status, 403);
+        assert.match(await shut.text(), /This site is private/);
+        assert.equal(shut.headers.get('cache-control'), 'no-store');
+        assert.equal(shut.headers.get('x-robots-tag'), 'noindex');
+        const wrong = await worker.fetch(
+          publicRequest(host, '/?key=nope', { accept: 'text/html' }),
+          env,
+        );
+        assert.equal(wrong.status, 403);
+
+        const opened = await worker.fetch(
+          publicRequest(host, `/menu?key=${'k'.repeat(32)}&day=2`),
+          env,
+        );
+        assert.equal(opened.status, 303);
+        assert.equal(opened.headers.get('location'), '/menu?day=2');
+        const doubled = await worker.fetch(
+          publicRequest(host, `//evil.example/x?key=${'k'.repeat(32)}`),
+          env,
+        );
+        assert.equal(doubled.headers.get('location'), '/evil.example/x');
+        const setCookie = opened.headers.get('set-cookie')!;
+        assert.match(setCookie, /HttpOnly/);
+        assert.match(setCookie, /SameSite=Lax/);
+        assert.match(setCookie, /Secure/);
+
+        const page = await worker.fetch(
+          publicRequest(host, '/', {
+            accept: 'text/html',
+            cookie: `other=1; ${cookieOf(opened)}`,
+          }),
+          env,
+        );
+        assert.equal(page.status, 200);
+        assert.match(await page.text(), /Acme/);
+        assert.equal(page.headers.get('cache-control'), 'private, no-store');
+        assert.equal(page.headers.get('x-robots-tag'), 'noindex');
+
+        // A new link turns the old one, and every cookie it gave, off.
+        await (env.DB as SqliteD1Database)
+          .prepare(
+            `UPDATE projects SET site_link_key = 'fresh' WHERE id = 'p1'`,
+          )
+          .run();
+        const stale = await worker.fetch(
+          publicRequest(host, '/', {
+            accept: 'text/html',
+            cookie: cookieOf(opened),
+          }),
+          env,
+        );
+        assert.equal(stale.status, 403);
+      });
+
+      it('asks for the password, and lets in whoever types it', async () => {
+        const env = await spaEnv([
+          { path: 'index.html', content: SHELL },
+          { path: 'app.js', content: 'run()' },
+        ]);
+        await ownerSeo(env, {
+          site_access: 'password',
+          site_password_hash: await hashSitePassword('june wedding'),
+        });
+        const form = await worker.fetch(
+          publicRequest(host, '/rsvp?x=1', { accept: 'text/html' }),
+          env,
+        );
+        assert.equal(form.status, 401);
+        const body = await form.text();
+        assert.match(body, /type="password"/);
+        assert.match(body, /name="next" value="\/rsvp\?x=1"/);
+        // Nothing of the site, not even a script, without it.
+        const script = await worker.fetch(publicRequest(host, '/app.js'), env);
+        assert.equal(script.status, 401);
+        assert.equal(await script.text(), 'Password required.');
+        const robots = await worker.fetch(
+          publicRequest(host, '/robots.txt'),
+          env,
+        );
+        assert.equal(robots.status, 401);
+
+        const tryPassword = (password: string, next = '/rsvp?x=1') =>
+          worker.fetch(
+            new Request(`https://${host}${ACCESS_PATH}`, {
+              method: 'POST',
+              body: new URLSearchParams({ password, next }),
+            }),
+            env,
+          );
+        const wrong = await tryPassword('june');
+        assert.equal(wrong.status, 401);
+        assert.match(await wrong.text(), /That password is not right/);
+        assert.equal(wrong.headers.get('set-cookie'), null);
+
+        const right = await tryPassword('june wedding');
+        assert.equal(right.status, 303);
+        assert.equal(right.headers.get('location'), '/rsvp?x=1');
+        const after = await worker.fetch(
+          publicRequest(host, '/app.js', { cookie: cookieOf(right) }),
+          env,
+        );
+        assert.equal(after.status, 200);
+        assert.equal(await after.text(), 'run()');
+
+        // Back to this site only, wherever the form says to go.
+        for (const next of ['https://evil.example/', '//evil.example/x', 'x']) {
+          const sent = await tryPassword('june wedding', next);
+          assert.equal(sent.headers.get('location'), '/', next);
+        }
+        // A path that normalizes to `//host` stays a path on this site.
+        const dotted = await tryPassword('june wedding', '/.//evil.example/x');
+        assert.equal(dotted.headers.get('location'), '/evil.example/x');
+      });
+
+      it('stops a visitor who keeps guessing', async () => {
+        const env = await spaEnv();
+        await ownerSeo(env, {
+          site_access: 'password',
+          site_password_hash: await hashSitePassword('june wedding'),
+        });
+        const keys: string[] = [];
+        const limited: Env = {
+          ...env,
+          SITE_ACCESS_ATTEMPTS: {
+            limit: async ({ key }) => {
+              keys.push(key);
+              return { success: false };
+            },
+          },
+        };
+        const response = await worker.fetch(
+          new Request(`https://${host}${ACCESS_PATH}`, {
+            method: 'POST',
+            headers: { 'cf-connecting-ip': '203.0.113.9' },
+            body: new URLSearchParams({ password: 'june wedding' }),
+          }),
+          limited,
+        );
+        assert.equal(response.status, 429);
+        assert.equal(response.headers.get('set-cookie'), null);
+        assert.deepEqual(keys, ['site-access:acme:203.0.113.9']);
+      });
+
+      it('lets nobody in when the secret is missing', async () => {
+        const env = await spaEnv();
+        await ownerSeo(env, { site_access: 'password' });
+        const response = await worker.fetch(
+          new Request(`https://${host}${ACCESS_PATH}`, {
+            method: 'POST',
+            body: new URLSearchParams({ password: '' }),
+          }),
+          env,
+        );
+        assert.equal(response.status, 401);
+        assert.equal(
+          (
+            await worker.fetch(
+              publicRequest(host, '/', { accept: 'text/html' }),
+              env,
+            )
+          ).status,
+          403,
+        );
+      });
+
+      it('serves a public site as before', async () => {
+        const env = await spaEnv();
+        await ownerSeo(env, { site_link_key: 'k' });
+        const page = await worker.fetch(
+          publicRequest(host, '/', { accept: 'text/html' }),
+          env,
+        );
+        assert.equal(page.status, 200);
+        assert.equal(page.headers.get('cache-control'), null);
+        const post = await worker.fetch(
+          new Request(`https://${host}${ACCESS_PATH}`, { method: 'POST' }),
+          env,
+        );
+        assert.equal(post.headers.get('set-cookie'), null);
+      });
+    });
+
+    it('tags registry links only when configured and the owner leaves it on (D292, D263)', async () => {
+      const env = await spaEnv([{ path: 'index.html', content: SHELL }]);
+      await ownerSeo(env, {});
+      const host = 'acme.vibld-preview.dev';
+      const tagged = async () =>
+        (await html(env, host, '/')).body.includes(`id="${DISCLOSURE_ID}"`);
+      // Unset: nothing is added.
+      assert.equal(await tagged(), false);
+      env.VIBLD_AFFILIATE_LINKS = JSON.stringify({
+        amazon: { param: 'tag', value: 'vibld-20' },
+      });
+      assert.equal(await tagged(), true);
+      // Switched off by the owner, it is gone at once, with no publish.
+      const db = env.DB as SqliteD1Database;
+      await db
+        .prepare(`UPDATE projects SET affiliate_off = 1 WHERE id = 'p1'`)
+        .run();
+      assert.equal(await tagged(), false);
     });
 
     it("keeps the site's own robots.txt and sitemap.xml", async () => {
@@ -1469,5 +1726,220 @@ describe('apps/publish Worker: holding somebody else"s site', () => {
       env,
     );
     assert.equal(site.status, 200);
+  });
+});
+
+/**
+ * `/internal/move` (D238): an owner gives a site's address to another of
+ * their projects. The address goes with its name and nothing else: both
+ * sites involved are taken down, and the receiving project's next publish
+ * puts it up there.
+ */
+describe('apps/publish Worker: moving an address', () => {
+  async function publish(
+    env: Env,
+    projectId: string,
+    slug: string,
+    content: string,
+    userId = 'u1',
+  ): Promise<void> {
+    const response = await worker.fetch(
+      internalRequest('internal/publish', {
+        userId,
+        projectId,
+        slug,
+        files: [{ path: 'index.html', content }],
+      }),
+      env,
+    );
+    assert.equal(response.status, 200, await response.clone().text());
+  }
+
+  async function move(
+    env: Env,
+    body: Record<string, unknown>,
+  ): Promise<{ status: number; body: Record<string, unknown> }> {
+    const response = await worker.fetch(
+      internalRequest('internal/move', body),
+      env,
+    );
+    return {
+      status: response.status,
+      body: (await response.json()) as Record<string, unknown>,
+    };
+  }
+
+  async function served(env: Env, slug: string): Promise<number> {
+    return (
+      await worker.fetch(publicRequest(`${slug}.vibld-preview.dev`, '/'), env)
+    ).status;
+  }
+
+  it('takes both addresses down in the move itself, before any files are cleared', async () => {
+    const env = newEnv();
+    await publish(env, 'old', 'northlight', '<h1>Old</h1>');
+    await publish(env, 'new', 'northlight-app', '<h1>New</h1>');
+    const store = new PublishStore(env.DB, env.PROJECT_CONTENT);
+    // The store alone, as if the takedowns after it had failed.
+    const moved = await store.moveSlug('northlight', 'u1', 'new');
+    assert.equal(moved.moved, true);
+    assert.equal(await served(env, 'northlight'), 404);
+    assert.equal(await served(env, 'northlight-app'), 404);
+  });
+
+  it('keeps a site published after the swap but before the files are cleared (D240)', async () => {
+    const env = newEnv();
+    await publish(env, 'old', 'northlight', '<h1>Old</h1>');
+    await publish(env, 'new', 'northlight-app', '<h1>New</h1>');
+    const store = new PublishStore(env.DB, env.PROJECT_CONTENT);
+    const before = await store.revisions('northlight');
+    const moved = await store.moveSlug('northlight', 'u1', 'new');
+    assert.ok(moved.moved);
+    // Both projects publish in the gap between the move's batch and its
+    // cleanup, each to the address it now has.
+    await publish(env, 'new', 'northlight', '<h1>Moved</h1>');
+    await publish(env, 'old', 'northlight-app', '<h1>Handed back</h1>');
+    await store.clearMoved('northlight', moved.clearUpTo);
+    await store.clearMoved('northlight-app', moved.clearUpTo);
+
+    const page = await worker.fetch(
+      publicRequest('northlight.vibld-preview.dev', '/'),
+      env,
+    );
+    assert.equal(await page.text(), '<h1>Moved</h1>');
+    const back = await worker.fetch(
+      publicRequest('northlight-app.vibld-preview.dev', '/'),
+      env,
+    );
+    assert.equal(await back.text(), '<h1>Handed back</h1>');
+    // The old project's revisions are gone; only the new publish is left.
+    const after = await store.revisions('northlight');
+    assert.equal(after.length, 1);
+    assert.ok(!before.includes(after[0]!));
+    assert.equal((await store.revisions('northlight-app')).length, 1);
+  });
+
+  it('leaves the files of an address held after the move for the operator (D240)', async () => {
+    const env = newEnv();
+    await publish(env, 'old', 'northlight', '<h1>Old</h1>');
+    const store = new PublishStore(env.DB, env.PROJECT_CONTENT);
+    const moved = await store.moveSlug('northlight', 'u1', 'new');
+    assert.ok(moved.moved);
+    await store.hold('northlight', 'admin@example.com', 'report');
+    await store.clearMoved('northlight', moved.clearUpTo);
+    assert.equal((await store.revisions('northlight')).length, 1);
+  });
+
+  it('refuses a publish of the old project that was writing while its address moved', async () => {
+    const env = newEnv();
+    await publish(env, 'old', 'northlight', '<h1>Old</h1>');
+    const store = new PublishStore(env.DB, env.PROJECT_CONTENT);
+    const stale = randomUUID();
+    await store.putFiles('northlight', stale, [
+      { path: 'index.html', content: '<h1>Stale</h1>' },
+    ]);
+    const moved = await move(env, {
+      userId: 'u1',
+      projectId: 'new',
+      slug: 'northlight',
+    });
+    assert.equal(moved.status, 200);
+    assert.equal(
+      await store.promote('northlight', stale, new Date(), 'old'),
+      false,
+    );
+    assert.equal(await served(env, 'northlight'), 404);
+  });
+
+  it('gives the address to the other project, takes it down, and serves the new project once it publishes', async () => {
+    const env = newEnv();
+    await publish(env, 'old', 'northlight', '<h1>Old</h1>');
+    const moved = await move(env, {
+      userId: 'u1',
+      projectId: 'new',
+      slug: 'northlight',
+    });
+    assert.equal(moved.status, 200);
+    assert.equal(moved.body.fromProjectId, 'old');
+    assert.equal(moved.body.displaced, undefined);
+    assert.equal(await served(env, 'northlight'), 404);
+    const store = new PublishStore(env.DB, env.PROJECT_CONTENT);
+    assert.equal((await store.slugForProject('new'))?.slug, 'northlight');
+    assert.equal(await store.slugForProject('old'), undefined);
+    // The old project's bytes are gone from the address.
+    assert.deepEqual(await store.revisions('northlight'), []);
+
+    await publish(env, 'new', 'northlight', '<h1>New</h1>');
+    const page = await worker.fetch(
+      publicRequest('northlight.vibld-preview.dev', '/'),
+      env,
+    );
+    assert.equal(await page.text(), '<h1>New</h1>');
+  });
+
+  it("hands the receiving project's own address to the other project, taken down", async () => {
+    const env = newEnv();
+    await publish(env, 'old', 'northlight', '<h1>Old</h1>');
+    await publish(env, 'new', 'northlight-app', '<h1>New</h1>');
+    const moved = await move(env, {
+      userId: 'u1',
+      projectId: 'new',
+      slug: 'northlight',
+    });
+    assert.equal(moved.status, 200);
+    assert.equal(moved.body.displaced, 'northlight-app');
+    const store = new PublishStore(env.DB, env.PROJECT_CONTENT);
+    assert.equal((await store.slugForProject('new'))?.slug, 'northlight');
+    const old = await store.slugForProject('old');
+    assert.equal(old?.slug, 'northlight-app');
+    assert.equal(old?.state, 'down');
+    assert.equal(await served(env, 'northlight'), 404);
+    assert.equal(await served(env, 'northlight-app'), 404);
+  });
+
+  it("refuses another account's address, a held one, and its own", async () => {
+    const env = newEnv();
+    await publish(env, 'theirs', 'acme', '<h1>A</h1>', 'u2');
+    assert.equal(
+      (await move(env, { userId: 'u1', projectId: 'mine', slug: 'acme' }))
+        .status,
+      403,
+    );
+    assert.equal(
+      (await move(env, { userId: 'u2', projectId: 'theirs', slug: 'acme' }))
+        .status,
+      409,
+    );
+    assert.equal(
+      (await move(env, { userId: 'u1', projectId: 'mine', slug: 'nobody' }))
+        .status,
+      404,
+    );
+    const store = new PublishStore(env.DB, env.PROJECT_CONTENT);
+    await store.hold('acme', 'admin@example.com', 'report');
+    assert.equal(
+      (await move(env, { userId: 'u2', projectId: 'other', slug: 'acme' }))
+        .status,
+      409,
+    );
+    assert.equal((await store.slugForProject('theirs'))?.slug, 'acme');
+    assert.equal(await served(env, 'acme'), 404);
+  });
+
+  it("leaves both projects as they were when the receiving project's address is held", async () => {
+    const env = newEnv();
+    await publish(env, 'old', 'northlight', '<h1>Old</h1>');
+    await publish(env, 'new', 'northlight-app', '<h1>New</h1>');
+    const store = new PublishStore(env.DB, env.PROJECT_CONTENT);
+    await store.hold('northlight-app', 'admin@example.com', 'report');
+    const moved = await move(env, {
+      userId: 'u1',
+      projectId: 'new',
+      slug: 'northlight',
+    });
+    assert.equal(moved.status, 409);
+    assert.equal((await store.slugForProject('old'))?.slug, 'northlight');
+    assert.equal((await store.slugForProject('new'))?.slug, 'northlight-app');
+    assert.equal(await served(env, 'northlight'), 200);
   });
 });

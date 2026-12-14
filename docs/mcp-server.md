@@ -95,13 +95,14 @@ number of calls set by the plan (D201).
 
 ## Tools
 
-| Tool               | What it does                                                                                |
-| ------------------ | ------------------------------------------------------------------------------------------- |
-| `search_templates` | The template catalog's closest designs to a description, with each one's page on vibld.com  |
-| `list_projects`    | The person's projects, with their share links and published sites                           |
-| `start_build`      | A build from a description, in a new project or an existing one, optionally from a template |
-| `get_build_status` | Where a build is: running (and its phase), accepted, failed or stopped                      |
-| `get_preview_url`  | Starts or reuses the account's live preview of a project's current code, and its URL        |
+| Tool               | What it does                                                                                                        |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| `search_templates` | The template catalog's closest designs to a description, with each one's page on vibld.com                          |
+| `list_projects`    | The person's projects, with their share links and published sites                                                   |
+| `start_build`      | A build from a description, in a new project or an existing one, optionally from a template                         |
+| `get_build_status` | Where a build is: running (and its phase), accepted, failed or stopped                                              |
+| `get_preview_url`  | Starts or reuses the account's live preview of a project's current code, and its URL                                |
+| `request_key`      | A link where the owner enters a key the code reads, browser or secret (D193); the value never reaches the assistant |
 
 The editing tools (D190), each counted against the plan's daily calls:
 
@@ -109,12 +110,14 @@ The editing tools (D190), each counted against the plan's daily calls:
 | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `list_files`         | A project's current files, with their sizes and the revision they are at                                                                                             |
 | `read_files`         | Up to 20 files' contents, from the current code or a checkpoint; at most 100,000 characters a call                                                                   |
+| `get_dependents`     | What imports the named files, directly and through others, and which routes they reach; says what it could not follow (D217)                                         |
 | `write_files`        | Writes up to 20 files and deletes up to 20 from the revision read; the result is a new checkpoint. With `dryRun`, writes nothing and returns the diff and type check |
 | `check_types`        | Starts or reuses the live preview of the current code and reports its type check                                                                                     |
 | `list_checkpoints`   | The project's checkpoints, newest first, and which is current                                                                                                        |
 | `restore_checkpoint` | Makes a checkpoint the current code again, from the revision the list showed                                                                                         |
 | `get_logs`           | The preview's state and type check, if it serves this code, and how the recent builds ended                                                                          |
 | `take_screenshot`    | Starts or reuses the live preview of the current code and returns one page of it as an image                                                                         |
+| `sync_supabase`      | Sets the secret keys, runs new migrations and deploys functions in the owner's own Supabase project, and lists tables without row level security (D232)              |
 
 `start_build` makes a new project unless it is given one, so an assistant
 never builds over whatever the person last had open in the builder.

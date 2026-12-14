@@ -6,6 +6,7 @@ import { buildUserPrompt, mediaSection } from '../src/plan-provider.ts';
 import {
   STOCK_PHOTO_LIMIT,
   findStockPhotos,
+  isDeskScene,
   pexelsPhotos,
   searchStockPhotos,
   stockPhotoQuery,
@@ -219,6 +220,30 @@ describe('searching', () => {
     });
     const found = await searchStockPhotos('wedding', keys, fetcher);
     assert.equal(found.photos.length, STOCK_PHOTO_LIMIT);
+  });
+
+  it('passes over people at desks unless the request is about them', async () => {
+    const desk = {
+      ...unsplashResult(9),
+      alt_description: 'a group of people sitting at a table with laptops',
+    };
+    const { fetcher } = fake({
+      unsplash: respond(200, { results: [desk, unsplashResult(1)] }),
+    });
+    const found = await searchStockPhotos('bakery', keys, fetcher);
+    assert.deepEqual(
+      found.photos.map((photo) => photo.alt),
+      ['a couple on a mountain 1'],
+    );
+    const photo = found.photos[0]!;
+    const atDesk = { ...photo, alt: 'woman working on a laptop at her desk' };
+    assert.equal(isDeskScene(atDesk, 'bakery'), true);
+    assert.equal(isDeskScene(atDesk, 'coworking space'), false);
+    assert.equal(isDeskScene(atDesk, 'accounting team'), false);
+    assert.equal(
+      isDeskScene({ ...photo, alt: 'a laptop on a desk' }, 'bakery'),
+      false,
+    );
   });
 
   it('asks nothing without a key or a subject', async () => {

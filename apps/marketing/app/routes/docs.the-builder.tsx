@@ -3,7 +3,7 @@ import { DOC_GUIDES, metaFor } from '../site';
 import { FREE_PLAN } from '../plan-sources';
 
 const GUIDE = DOC_GUIDES.find((g) => g.slug === 'the-builder')!;
-const CHECKED = '2026-10-09';
+const CHECKED = '2026-10-12';
 
 export function meta() {
   return metaFor('/docs/the-builder');
@@ -129,7 +129,9 @@ export default function TheBuilder() {
         and anybody with the address can read it. Each project has its own site,
         and publishing one never replaces another’s. It takes two presses: the
         first names the site, the checkpoint and whether this replaces something
-        already live, and the second is the act.
+        already live, and the second is the act. On the Build and Ship plans a
+        site can also be published on your own domain, as well as at its
+        vibld-preview.dev address.
       </p>
       <p>
         Running a sandbox, or finishing a build, never makes anything public.

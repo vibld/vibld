@@ -567,6 +567,20 @@ export function parsePreviewRevision(
 }
 
 /**
+ * The project a preview request's files are (D193), whose keys the sandbox
+ * is then given. Optional: a builder that names none previews without
+ * keys, as every preview did before. `null` when absent.
+ */
+export function parsePreviewProject(body: unknown): GuardResult<string | null> {
+  const { projectId } = (body ?? {}) as { projectId?: unknown };
+  if (projectId === undefined || projectId === null) {
+    return { ok: true, value: null };
+  }
+  if (!isProjectId(projectId)) return fail(400, '"projectId" is not valid.');
+  return { ok: true, value: projectId };
+}
+
+/**
  * Validate an optional style preset.
  *
  * Kept as its own rule rather than folded into the request, because the

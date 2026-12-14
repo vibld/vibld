@@ -18,6 +18,9 @@
  * what people read become US English (D120), and an em-dash becomes `--`
  * (D87). `id`, colors, tokens and contrast pairs are never touched.
  *
+ * vibld's own starting styles (D250, `src/style-seeds.ts`) are added to
+ * every import, so an import never drops them; they pass the same checks.
+ *
  * It refuses to write anything if a check in `checkStyleGallery` fails: a
  * missing field or prompt section, an id or name repeated here or already
  * used by the design template catalog or a style preset, a font off the
@@ -32,6 +35,7 @@ import { fileURLToPath } from 'node:url';
 import { toUsEnglish } from '../../../scripts/us-english.mjs';
 import { DESIGN_TEMPLATE_INDEX } from '../src/design-template-index.ts';
 import { STYLE_PRESETS } from '../src/style-presets.ts';
+import { styleSeedEntries } from '../src/style-seeds.ts';
 import {
   checkStyleGallery,
   parseStyleGallery,
@@ -121,6 +125,13 @@ function lastCommit(checkout: string): string | null {
   }
 }
 
+/** A catalog with vibld's starting styles (D250) added to it. */
+export function withStyleSeeds(
+  catalog: StyleGalleryCatalog,
+): StyleGalleryCatalog {
+  return { ...catalog, entries: [...catalog.entries, ...styleSeedEntries()] };
+}
+
 /** The source catalog, read and put in the house style. */
 export function readSource(checkout: string): StyleGalleryCatalog {
   const file = join(checkout, SOURCE_PATH, 'style-gallery-patterns.json');
@@ -169,7 +180,7 @@ export function importStyleGallery(
   changes: StyleGalleryChanges;
   problems: string[];
 } {
-  const source = readSource(checkout);
+  const source = withStyleSeeds(readSource(checkout));
   const problems = checkStyleGallery(source, {
     fonts: readFontAllowlist(checkout),
     taken: takenNames(),

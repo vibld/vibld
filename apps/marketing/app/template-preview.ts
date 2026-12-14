@@ -54,6 +54,11 @@ export interface PreviewSpec {
   /** CSS font-family values: the design's display and body faces. */
   display: string;
   body: string;
+  /**
+   * A design with an image of its own (the Cinematic Hero series, D264):
+   * the card draws its hero over that image, not a block layout.
+   */
+  image?: { src: string; srcSet: string };
 }
 
 export interface TemplateLike {
@@ -61,12 +66,21 @@ export interface TemplateLike {
   summary: string;
   /** Its pitch where the build prompt's goal does not give one. */
   headline?: string;
+  /** Its own primary action, where it names one. */
+  cta?: string;
   kind: 'site' | 'app';
   /** 'screen' draws one app screen rather than a homepage (D110). */
   format?: string;
   category: string;
   layout: readonly string[];
   buildPrompt: string;
+  /** Its own hero copy and image, where it has them (D264). */
+  hero?: {
+    headline: string;
+    subcopy: string;
+    cta: string;
+    image: { path: string; width: number };
+  };
   style: {
     tokens: {
       colors: Record<string, string>;
@@ -86,24 +100,55 @@ const has = (line: string, ...words: string[]) =>
  */
 const SECTION_NAMES: Record<string, Record<string, string>> = {
   grid: {
+    community: 'Get involved',
+    party: 'The details',
+    home: 'Listings',
     shop: 'Shop the range',
     food: 'On the menu',
     work: 'Selected work',
     app: 'Features',
     site: 'What we do',
   },
-  bento: { app: 'At a glance', site: 'Highlights' },
-  list: { news: 'Latest stories', app: 'Activity', site: 'Latest' },
-  timeline: { site: 'How it works' },
-  form: { food: 'Book a table', app: 'Try it now', site: 'Get in touch' },
+  bento: { home: 'Neighborhoods', app: 'At a glance', site: 'Highlights' },
+  list: {
+    community: 'This week',
+    party: 'Schedule',
+    news: 'Latest stories',
+    app: 'Activity',
+    site: 'Latest',
+  },
+  timeline: { party: 'The day', site: 'How it works' },
+  form: {
+    community: 'Sign up',
+    party: 'RSVP',
+    home: 'Book a showing',
+    food: 'Book a table',
+    app: 'Try it now',
+    site: 'Get in touch',
+  },
   pricing: { site: 'Pricing' },
-  gallery: { work: 'Selected work', shop: 'Lookbook', site: 'Gallery' },
-  text: { work: 'About', app: 'Why it exists', site: 'Our story' },
-  stats: { site: 'By the numbers' },
+  gallery: {
+    home: 'Photos',
+    party: 'Photos',
+    work: 'Selected work',
+    shop: 'Lookbook',
+    site: 'Gallery',
+  },
+  text: {
+    community: 'About us',
+    party: 'Our story',
+    work: 'About',
+    app: 'Why it exists',
+    site: 'Our story',
+  },
+  stats: { community: 'Our impact', home: 'Results', site: 'By the numbers' },
   quote: { app: 'Customers', site: 'Kind words' },
 };
 
 function flavourOf(category: string, kind: 'site' | 'app'): string {
+  if (/community/i.test(category)) return 'community';
+  if (/celebration/i.test(category)) return 'party';
+  if (/real-estate/i.test(category)) return 'home';
   if (/ecommerce|shop|store/i.test(category)) return 'shop';
   if (/restaurant|food|cafe|bakery/i.test(category)) return 'food';
   if (/portfolio|resume|music|photograph|agency/i.test(category)) return 'work';
@@ -323,9 +368,9 @@ export function previewSpec(
       : (radius?.md ?? radius?.base ?? radius?.lg ?? '10px');
   return {
     name: t.name,
-    headline: t.headline ?? headlineFor(t),
-    sub: t.summary,
-    cta: ctaFor(t.category, t.kind),
+    headline: t.hero?.headline ?? t.headline ?? headlineFor(t),
+    sub: t.hero?.subcopy ?? t.summary,
+    cta: t.hero?.cta ?? t.cta ?? ctaFor(t.category, t.kind),
     shell:
       t.kind === 'app' &&
       lines
@@ -353,6 +398,26 @@ export function previewSpec(
       ? fontStack(display, genericOf(display))
       : 'system-ui, sans-serif',
     body: body ? fontStack(body, genericOf(body)) : 'system-ui, sans-serif',
+    ...(t.hero ? { image: imageOf(t.hero.image) } : {}),
+  };
+}
+
+/** The widths a design's image is served at below its own (D264). */
+const IMAGE_WIDTHS = [800, 1600];
+
+/** A design's image as a card loads it: the smallest first, then by width. */
+export function imageOf(image: {
+  path: string;
+  width: number;
+}): NonNullable<PreviewSpec['image']> {
+  const at = (width: number) => image.path.replace(/\.webp$/, `-${width}.webp`);
+  const widths = IMAGE_WIDTHS.filter((w) => w < image.width);
+  return {
+    src: widths[0] ? at(widths[0]) : image.path,
+    srcSet: [
+      ...widths.map((w) => `${at(w)} ${w}w`),
+      `${image.path} ${image.width}w`,
+    ].join(', '),
   };
 }
 

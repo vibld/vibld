@@ -1,0 +1,260 @@
+/*
+ * Anatomy figures (D245, components/AnatomyFigure.tsx).
+ *
+ * The rules are the kit's own (`ISO_CSS` in anatomy/iso-kit.ts, MIT, see
+ * THIRD_PARTY_NOTICES.md), scoped under `.vb-fig` and given the brand's
+ * colors: graphite paper, chalk lines and one vermilion part. The plate is
+ * graphite in both themes, the way the code panels are, so the one accent
+ * reads the same on either.
+ */
+.vb-fig {
+  --anatomy-card: #121418;
+  --anatomy-text: #9a9ca3;
+  --anatomy-muted: #8a8d94;
+  --anatomy-paper: #121418;
+  --anatomy-face: #1a1d22;
+  --anatomy-top: #1d2026;
+  --anatomy-shade-0: #0d0f12;
+  --anatomy-shade-1: #111317;
+  --anatomy-shade-2: #14171b;
+  --anatomy-shade-3: #181b20;
+  --anatomy-lit-top: #ff4a1c;
+  --anatomy-lit-shade: #c73a14;
+  --anatomy-hi: #e4e4df;
+  --anatomy-mid: #6c7079;
+  --anatomy-lo: #3d4149;
+  --anatomy-faint: #2a2d34;
+  --anatomy-lit: #ffb39c;
+  --anatomy-halo: #030405;
+  --anatomy-halo-opacity: 0.9;
+  --anatomy-dot: #e4e4df;
+  --anatomy-weight: 0.6px;
+  --anatomy-mono: var(--font-mono);
+  margin: 0;
+}
+
+.vb-fig__plate {
+  position: relative;
+  padding: 52px 24px;
+  border-radius: 20px;
+  background: var(--anatomy-card);
+  box-shadow:
+    0 0 0 1px #2a2d34,
+    0 24px 60px -24px rgb(0 0 0 / 0.45);
+  color: var(--anatomy-text);
+}
+.vb-fig__corners {
+  position: absolute;
+  inset: 18px 20px;
+  pointer-events: none;
+}
+.vb-fig__corners span {
+  position: absolute;
+  font-family: var(--anatomy-mono);
+  font-size: 0.6875rem;
+  line-height: 1;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  color: var(--anatomy-muted);
+}
+.vb-fig__corners [data-corner='fig'] {
+  top: 0;
+  left: 0;
+  color: var(--anatomy-text);
+}
+.vb-fig__corners [data-corner='title'] {
+  top: 0;
+  right: 0;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+}
+.vb-fig__corners [data-corner='hint'] {
+  bottom: 0;
+  left: 0;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+}
+.vb-fig__corners [data-corner='readout'] {
+  right: 0;
+  bottom: 0;
+  color: #ff8260;
+  font-variant-numeric: tabular-nums;
+}
+/* The hint is about a mouse; on a touch screen the loop just runs, and on a
+   narrow plate the hint would run into the readout. */
+@media (hover: none), (max-width: 560px) {
+  .vb-fig__corners [data-corner='hint'] {
+    display: none;
+  }
+}
+.vb-fig__legend {
+  display: grid;
+  gap: 8px;
+  margin-top: 14px;
+  color: var(--color-ink-muted, currentColor);
+  font-size: 0.875rem;
+  line-height: 1.55;
+}
+.vb-fig__keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+}
+.vb-fig__key {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.vb-fig__key::before {
+  content: '';
+  width: 12px;
+  height: 8px;
+  border-radius: 2px;
+  border: 1px solid currentColor;
+}
+.vb-fig__key[data-mark='lit']::before {
+  border-color: #ff4a1c;
+  background: #ff4a1c;
+}
+@media (max-width: 560px) {
+  .vb-fig__plate {
+    padding: 44px 8px 56px;
+  }
+}
+
+/* The kit's drawing rules. */
+.vb-fig .iso-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+.vb-fig .iso-svg path,
+.vb-fig .iso-svg circle {
+  vector-effect: non-scaling-stroke;
+}
+.vb-fig .iso-fill {
+  fill: var(--anatomy-paper);
+  stroke: none;
+}
+.vb-fig .iso-solid[data-lit] > .iso-fill {
+  fill: var(--anatomy-face);
+}
+.vb-fig .iso-shade,
+.vb-fig .iso-top {
+  stroke: none;
+}
+.vb-fig .iso-shade[data-shade='0'] {
+  fill: var(--anatomy-shade-0);
+}
+.vb-fig .iso-shade[data-shade='1'] {
+  fill: var(--anatomy-shade-1);
+}
+.vb-fig .iso-shade[data-shade='2'] {
+  fill: var(--anatomy-shade-2);
+}
+.vb-fig .iso-shade[data-shade='3'] {
+  fill: var(--anatomy-shade-3);
+}
+.vb-fig .iso-top {
+  fill: var(--anatomy-top);
+}
+.vb-fig .iso-solid[data-lit] > .iso-top {
+  fill: var(--anatomy-lit-top);
+}
+.vb-fig .iso-solid[data-lit] > .iso-shade {
+  fill: var(--anatomy-lit-shade);
+}
+.vb-fig .iso-solid[data-lit] > .iso-edge,
+.vb-fig .iso-solid[data-lit] > .iso-crease {
+  stroke: var(--anatomy-lit);
+}
+.vb-fig .iso-halo {
+  fill: var(--anatomy-halo);
+  stroke: none;
+  filter: blur(9px);
+  opacity: var(--anatomy-halo-opacity);
+  transform: translateY(3px);
+}
+.vb-fig .iso-line {
+  fill: none;
+  stroke: var(--anatomy-lo);
+  stroke-width: var(--anatomy-weight);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.vb-fig .iso-line[data-tone='hi'] {
+  stroke: var(--anatomy-hi);
+}
+.vb-fig .iso-line[data-tone='mid'] {
+  stroke: var(--anatomy-mid);
+}
+.vb-fig .iso-line[data-tone='faint'] {
+  stroke: var(--anatomy-faint);
+}
+.vb-fig .iso-line[data-tone='lit'] {
+  stroke: var(--anatomy-lit);
+}
+.vb-fig .iso-dots circle {
+  fill: var(--anatomy-dot);
+  stroke: none;
+  opacity: 0.32;
+}
+.vb-fig .iso-dots[data-tone='hi'] circle {
+  opacity: 0.85;
+}
+.vb-fig .iso-dots[data-tone='mid'] circle {
+  opacity: 0.45;
+}
+.vb-fig .iso-dots[data-tone='lo'] circle {
+  opacity: 0.22;
+}
+.vb-fig .iso-face-text {
+  fill: var(--anatomy-mid);
+  font-family: var(--anatomy-mono);
+  letter-spacing: 0.04em;
+}
+.vb-fig .iso-face-text[data-tone='hi'] {
+  fill: var(--anatomy-hi);
+}
+
+/* A sheet of paper, and the ink printed on it. */
+.vb-fig .vb-page > .iso-fill,
+.vb-fig .vb-page > .iso-top {
+  fill: #ecebe6;
+}
+.vb-fig .vb-page > .iso-shade[data-shade='0'] {
+  fill: #9c9b95;
+}
+.vb-fig .vb-page > .iso-shade[data-shade='1'] {
+  fill: #aeada7;
+}
+.vb-fig .vb-page > .iso-shade[data-shade='2'] {
+  fill: #c2c1bb;
+}
+.vb-fig .vb-page > .iso-shade[data-shade='3'] {
+  fill: #d4d3cd;
+}
+.vb-fig .vb-ink > .iso-fill,
+.vb-fig .vb-ink > .iso-top {
+  fill: #1f2228;
+}
+.vb-fig .vb-ink > .iso-shade {
+  fill: #121418;
+}
+.vb-fig .vb-ink[data-lit] > .iso-top {
+  fill: var(--anatomy-lit-top);
+}
+.vb-fig .vb-ink[data-lit] > .iso-shade {
+  fill: var(--anatomy-lit-shade);
+}
+
+/* Where a page sets a figure: centered, at the width it was drawn for. */
+.vb-fig-row {
+  max-width: 760px;
+  margin: 40px auto;
+}
+.lb-wrap.vb-fig-row {
+  max-width: calc(760px + 2 * clamp(16px, 4vw, 40px));
+  margin-block: 0;
+}

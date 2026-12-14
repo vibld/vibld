@@ -2,14 +2,58 @@ name: CI
 
 on:
   pull_request:
-  push:
-    branches: [main]
+    # ready_for_review: a draft runs nothing (below) until it is marked ready.
+    # converted_to_draft: its skipped run cancels the one in progress.
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
+  # No run on a push to main (D312): a pull request is checked before it
+  # merges, and Cloudflare Workers Builds builds main again as it deploys.
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+# Actions minutes are billed on a private repository. A push to a pull
+# request cancels the run of the push it replaces, which no one reads.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
+  # Which parts the change touches, so a job with nothing to check is
+  # skipped (a skipped job passes a required check).
+  changes:
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      marketing-template: ${{ steps.diff.outputs.marketing-template }}
+      luminous-template: ${{ steps.diff.outputs.luminous-template }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Compare with the base
+        id: diff
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          # A manual run checks everything: it has no pull request base.
+          if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
+            echo marketing-template=true >> "$GITHUB_OUTPUT"
+            echo luminous-template=true >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # --no-renames: a file moved out of a template counts for it too.
+          files=$(git diff --name-only --no-renames "$BASE"...HEAD)
+          touched() { printf '%s\n' "$files" | grep -qE "$1" && echo true || echo false; }
+          echo "marketing-template=$(touched '^(templates/marketing/|\.github/workflows/ci\.yml$)')" >> "$GITHUB_OUTPUT"
+          echo "luminous-template=$(touched '^(templates/luminous/|\.github/workflows/ci\.yml$)')" >> "$GITHUB_OUTPUT"
+
   quality:
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
     # vibld.com prerenders a page per gallery style (D143), 1,300+ pages,
     # which put the build past ten minutes on its own.
@@ -87,6 +131,7 @@ jobs:
   # job's time, less a reserve, so a slow registry is reported as a
   # candidate it had no time for, not cut off without a word.
   eval-build:
+    if: ${{ !github.event.pull_request.draft }}
     name: Build what the eval stub accepts
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -137,6 +182,7 @@ jobs:
   # signs in. A preview's sandbox is a container on the runner's Docker
   # (D137); starting one is left to the end-to-end check (D122).
   docker:
+    if: ${{ !github.event.pull_request.draft }}
     name: Docker
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -283,6 +329,8 @@ jobs:
   # way that claim stays true.
   template:
     name: Marketing template
+    needs: changes
+    if: ${{ needs.changes.outputs.marketing-template == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     defaults:
@@ -317,6 +365,8 @@ jobs:
   # npm alone, so that is how CI builds it too.
   luminous-template:
     name: Luminous template
+    needs: changes
+    if: ${{ needs.changes.outputs.luminous-template == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     defaults:

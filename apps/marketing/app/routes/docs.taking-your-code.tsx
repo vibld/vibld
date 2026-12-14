@@ -89,6 +89,11 @@ export default function TakingYourCode() {
         Publishing is still vibld hosting your project. For your own domain and
         account, export it or push it and deploy from there.
       </p>
+      <p>
+        Everything else a project holds, from its earlier checkpoints to its
+        conversation, and how each part comes out, is on{' '}
+        <a href="/docs/data-portability">Data portability</a>.
+      </p>
 
       <h2>What you own</h2>
       <p>

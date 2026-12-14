@@ -403,6 +403,7 @@ export function usePreviewSandbox(): PreviewSandbox {
         undefined,
         undefined,
         revision,
+        projectId,
       );
       setStatus(initial);
       // Only now: this is the checkpoint the sandbox is actually being
@@ -458,7 +459,13 @@ export function usePreviewSandbox(): PreviewSandbox {
 
     let answer: PreviewUpdate;
     try {
-      answer = await updateSandboxPreview(files, revision);
+      answer = await updateSandboxPreview(
+        files,
+        revision,
+        undefined,
+        undefined,
+        projectId,
+      );
     } catch (error) {
       fallBack(error instanceof Error ? error.message : '');
       return;

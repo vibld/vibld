@@ -29,6 +29,7 @@ import {
   splitGroup,
   outlineMaxTokensFor,
   thinkingTookRoom,
+  outlineRetryMaxTokensFor,
   uiApiLine,
 } from '../src/bounded-build.ts';
 import type {
@@ -73,6 +74,8 @@ import { UI_COMPONENTS, uiPath } from '../src/ui-components.ts';
 import { SPEC } from './fixtures/design-spec.ts';
 
 const MODEL = 'claude-opus-5-5';
+/** The model the outline-thinking runs below were measured on. */
+const FLASH = 'deepseek-flash';
 
 function entry(
   path: string,
@@ -205,13 +208,14 @@ async function build(
   hooks = inProcess(),
   options: Parameters<typeof createScriptedBuildClient>[1] = {},
   budget = BUDGET,
+  model = MODEL,
 ): Promise<{
   result: BoundedBuildResult;
   hooks: ReturnType<typeof inProcess>;
   client: ReturnType<typeof createScriptedBuildClient>;
 }> {
   const client = createScriptedBuildClient(script, options);
-  const builder = new BoundedBuilder(client, { model: MODEL });
+  const builder = new BoundedBuilder(client, { model });
   const result = await runBoundedBuild(
     builder,
     { prompt: 'A full website for North Star Systems.', budget },
@@ -801,7 +805,7 @@ describe('the outline', () => {
   it('is asked for again more briefly when it runs out of room, then fails plainly', async () => {
     const huge: ScriptedBuild = {
       summary: 'A site.',
-      files: Array.from({ length: 50 }, (_, index) => ({
+      files: Array.from({ length: 100 }, (_, index) => ({
         ...file(`src/components/C${index}.tsx`, 100),
         purpose: 'y'.repeat(2_000),
       })),
@@ -823,7 +827,9 @@ describe('the outline', () => {
     const { result, hooks, client } = await build(
       { summary: 'A site.', spec: SPEC, files: requiredFiles() },
       inProcess(),
-      { thinking: { high: outlineMaxTokensFor(MODEL), low: 2_000 } },
+      { thinking: { high: outlineMaxTokensFor(FLASH), low: 2_000 } },
+      BUDGET,
+      FLASH,
     );
     assert.equal(result.ok, true, result.failure?.message ?? '');
     assert.deepEqual(hooks.names.slice(0, 2), ['outline', 'outline.again']);
@@ -839,16 +845,23 @@ describe('the outline', () => {
     // room its thinking takes.
     const script = { summary: 'A site.', spec: SPEC, files: requiredFiles() };
     const thinking = {
-      high: outlineMaxTokensFor(MODEL),
-      low: outlineMaxTokensFor(MODEL) - 500,
+      high: outlineMaxTokensFor(FLASH),
+      low: outlineMaxTokensFor(FLASH) - 500,
     };
-    const { result, hooks, client } = await build(script, inProcess(), {
-      thinking,
-    });
+    const { result, hooks, client } = await build(
+      script,
+      inProcess(),
+      { thinking },
+      BUDGET,
+      FLASH,
+    );
     assert.equal(result.ok, true, result.failure?.message ?? '');
     assert.deepEqual(hooks.names.slice(0, 2), ['outline', 'outline.again']);
-    assert.equal(client.requests[0]!.maxTokens, outlineMaxTokensFor(MODEL));
-    assert.equal(client.requests[1]!.maxTokens, OUTLINE_RETRY_MAX_TOKENS);
+    assert.equal(client.requests[0]!.maxTokens, outlineMaxTokensFor(FLASH));
+    assert.equal(
+      client.requests[1]!.maxTokens,
+      outlineRetryMaxTokensFor(FLASH),
+    );
     assert.equal(client.requests[1]!.effort, 'low');
   });
 
@@ -865,7 +878,10 @@ describe('the outline', () => {
     assert.equal(result.ok, true, result.failure?.message ?? '');
     assert.deepEqual(hooks.names.slice(0, 2), ['outline', 'outline.again']);
     assert.equal(client.requests[0]!.maxTokens, outlineMaxTokensFor(MODEL));
-    assert.equal(client.requests[1]!.maxTokens, OUTLINE_RETRY_MAX_TOKENS);
+    assert.equal(
+      client.requests[1]!.maxTokens,
+      outlineRetryMaxTokensFor(MODEL),
+    );
     assert.equal(client.requests[1]!.effort, 'low');
   });
 
@@ -879,6 +895,20 @@ describe('the outline', () => {
     );
     assert.equal(outlineMaxTokensFor('gpt-6-sol'), OUTLINE_MAX_TOKENS);
     assert.equal(outlineMaxTokensFor('not-a-model'), OUTLINE_MAX_TOKENS);
+  });
+
+  it('gives the outline retry twice the first ceiling', () => {
+    // Runs 7f2121c0 and 0a1985e4: Opus 5.5 thought for 13,130 and 15,687
+    // tokens and was cut off at 24,000 with its plan unfinished.
+    assert.ok(CLAUDE_OUTLINE_MAX_TOKENS >= 15_687 + 12_000);
+    assert.equal(
+      outlineRetryMaxTokensFor('claude-opus-5-5'),
+      2 * CLAUDE_OUTLINE_MAX_TOKENS,
+    );
+    assert.equal(
+      outlineRetryMaxTokensFor('gpt-6-sol'),
+      OUTLINE_RETRY_MAX_TOKENS,
+    );
   });
 
   it('counts thinking as taking room when it is a quarter of a reply or more', () => {
@@ -906,6 +936,30 @@ describe('the outline', () => {
     });
     assert.equal(result.failure?.stop, 'validation-failed');
     assert.equal(client.requests.length, 1);
+  });
+
+  it('counts the module Vibld writes for a Markdown collection in that limit', async () => {
+    // The plan's count, with the records as Markdown or as JSON (Codex
+    // review of internal PR 440).
+    const counted = async (record: string) => {
+      const { result, client } = await build({
+        summary: 'A site.',
+        files: [
+          file('src/content/posts.schema.json', 10),
+          file(record, 10),
+          ...Array.from({ length: MAX_PLANNED_FILES }, (_, index) =>
+            file(`src/components/C${index}.tsx`, 10),
+          ),
+        ],
+      });
+      assert.equal(result.failure?.stop, 'validation-failed');
+      assert.equal(client.requests.length, 1);
+      return Number(/has (\d+) files/.exec(result.failure?.message ?? '')?.[1]);
+    };
+    assert.equal(
+      await counted('src/content/posts/hello.md'),
+      (await counted('src/content/posts.json')) + 1,
+    );
   });
 });
 
@@ -1950,7 +2004,7 @@ describe('the effort of the file-writing steps (D70)', () => {
   it("leaves the outline's retry at low, as it always was", async () => {
     const huge: ScriptedBuild = {
       summary: 'A site.',
-      files: Array.from({ length: 50 }, (_, index) => ({
+      files: Array.from({ length: 100 }, (_, index) => ({
         ...file(`src/components/C${index}.tsx`, 100),
         purpose: 'y'.repeat(2_000),
       })),
@@ -2143,5 +2197,61 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
     );
     assert.doesNotMatch(prompt, /ui\/button\.tsx: exports/);
     assert.match(prompt, /ui\/card\.tsx: exports/);
+  });
+});
+
+describe('reference screenshots (D251)', () => {
+  const SCREENSHOT = { mediaType: 'image/png' as const, data: 'iVBORw0KGgo=' };
+
+  it('sends them with the outline only, after the request, with what to take from each', async () => {
+    const client = createScriptedBuildClient({
+      summary: 'A site.',
+      spec: SPEC,
+      files: requiredFiles(),
+    });
+    let reads = 0;
+    const builder = new BoundedBuilder(client, {
+      model: MODEL,
+      galleryGuidance: 'STYLE GUIDANCE',
+      referenceImages: async () => {
+        reads += 1;
+        return [{ ...SCREENSHOT, takeFrom: 'hero layout' }];
+      },
+    });
+    const result = await runBoundedBuild(
+      builder,
+      { prompt: 'Compliance software for small businesses', budget: BUDGET },
+      inProcess(),
+    );
+    assert.equal(result.ok, true, result.failure?.message ?? '');
+    assert.equal(reads, 1);
+    const [outline, ...rest] = client.requests;
+    assert.deepEqual(outline!.images, [SCREENSHOT]);
+    assert.equal(outline!.cachePrefix, undefined);
+    assert.match(outline!.prompt, /A reference screenshot is attached\./);
+    assert.match(outline!.prompt, /Reference 1: take the hero layout\./);
+    assert.match(
+      outline!.prompt,
+      /follow the reference for layout and the style for colors/,
+    );
+    assert.ok(
+      outline!.prompt.indexOf('Compliance software') <
+        outline!.prompt.indexOf('REFERENCE SCREENSHOTS'),
+    );
+    assert.ok(rest.length > 0);
+    for (const request of rest) assert.equal(request.images, undefined);
+  });
+
+  it('sends none, and says nothing about them, when there are none', async () => {
+    const { result, client } = await build({
+      summary: 'A site.',
+      spec: SPEC,
+      files: requiredFiles(),
+    });
+    assert.equal(result.ok, true, result.failure?.message ?? '');
+    for (const request of client.requests) {
+      assert.equal(request.images, undefined);
+      assert.ok(!request.prompt.includes('REFERENCE SCREENSHOTS'));
+    }
   });
 });

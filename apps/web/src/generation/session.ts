@@ -55,6 +55,12 @@ import type { GenerationMode } from './remote-provider.ts';
 import type { RunPhase } from './run-phase.ts';
 import { checkAfter, checkProblem } from './build-check.ts';
 import type { BuildCheck, CheckVerdict } from './build-check.ts';
+import {
+  REFERENCE_IMAGE_TOKENS,
+  referenceImagesBody,
+  revokePreview,
+} from './reference-images-client.ts';
+import type { AttachedScreenshot } from './reference-images-client.ts';
 
 export type BuilderStatus =
   | 'idle'
@@ -194,6 +200,12 @@ export interface BuilderState {
    * passed by the theme guard (D147); null for none. Cleared with the style.
    */
   galleryColors: StyleColorEdits | null;
+  /**
+   * Screenshots attached to the next build (D251). Not saved with the
+   * project: they go with one build, and are let go once it has started,
+   * because the Worker deletes them after the build has read them.
+   */
+  referenceImages: AttachedScreenshot[];
   /**
    * A project is being opened. The composer waits for it, so nothing typed
    * in the moment before is sent against the project being left.
@@ -390,6 +402,8 @@ export interface SessionOptions {
     // The gallery style, by id, and its color edits (D145, D147): last, as
     // above.
     gallery?: GalleryChoice | null,
+    // Reference screenshots by upload id (D251): last, as above.
+    referenceImages?: readonly { id: string; takeFrom?: string }[] | null,
   ) => Promise<ModelProvider>;
 }
 
@@ -455,6 +469,7 @@ function initialState(budget: RunUsageReport): BuilderState {
     referenceUrl: '',
     galleryStyle: null,
     galleryColors: null,
+    referenceImages: [],
     opening: false,
     restoring: false,
     draft: null,
@@ -506,6 +521,7 @@ async function defaultResolveProvider(
   onRun?: (runId: string) => void,
   checks?: BuildCheckHooks,
   gallery?: GalleryChoice | null,
+  referenceImages?: readonly { id: string; takeFrom?: string }[] | null,
 ): Promise<ModelProvider> {
   const mode = await detectGenerationMode();
   return mode === 'model'
@@ -523,6 +539,7 @@ async function defaultResolveProvider(
         ...(mockup ? { mockup } : {}),
         ...(gallery ? { galleryStyle: gallery.id } : {}),
         ...(gallery?.colors ? { galleryColors: gallery.colors } : {}),
+        ...(referenceImages?.length ? { referenceImages } : {}),
       })
     : // The deterministic fake has no visual vocabulary at all, so a preset
       // cannot change what it produces. Nothing here pretends otherwise.
@@ -645,6 +662,7 @@ export class BuilderSession {
     onRun?: (runId: string) => void,
     checks?: BuildCheckHooks,
     gallery?: GalleryChoice | null,
+    referenceImages?: readonly { id: string; takeFrom?: string }[] | null,
   ) => Promise<ModelProvider>;
   #abort: AbortController | null = null;
   readonly #fetchBuild: (
@@ -722,6 +740,7 @@ export class BuilderSession {
    * building). Only Stop cancels one.
    */
   dispose(): void {
+    this.#dropReferenceImages();
     this.#disposed = true;
     this.#epoch += 1;
     this.#abort?.abort();
@@ -840,6 +859,34 @@ export class BuilderSession {
     if (this.#disposed || referenceUrl === this.#state.referenceUrl) return;
     this.#state = { ...this.#state, referenceUrl };
     this.#emit();
+  }
+
+  /**
+   * The screenshots attached to the next build (D251). `from` is the list
+   * the change was made from: when another project has been opened since,
+   * the change belongs to the project left behind and is dropped, with the
+   * previews it alone holds.
+   */
+  setReferenceImages(
+    referenceImages: AttachedScreenshot[],
+    from?: AttachedScreenshot[],
+  ): void {
+    if (this.#disposed || referenceImages === this.#state.referenceImages) {
+      return;
+    }
+    if (from && from !== this.#state.referenceImages) {
+      for (const shot of referenceImages) {
+        if (!from.includes(shot)) revokePreview(shot);
+      }
+      return;
+    }
+    this.#state = { ...this.#state, referenceImages };
+    this.#emit();
+  }
+
+  /** Lets go of the attached screenshots' previews, before they are discarded. */
+  #dropReferenceImages(): void {
+    for (const shot of this.#state.referenceImages) revokePreview(shot);
   }
 
   /** Whether a project is being opened, which holds the composer. */
@@ -989,6 +1036,7 @@ export class BuilderSession {
       last?.status === 'running' && last.serverRunId ? last.serverRunId : null;
     const watching = project.build?.runId ?? unseen;
     const startedAt = project.build ? Date.parse(project.build.startedAt) : NaN;
+    this.#dropReferenceImages();
     this.#state = {
       ...initialState(this.#ledger.report()),
       models,
@@ -1039,10 +1087,15 @@ export class BuilderSession {
    * False, and nothing changed, while a build runs, which the Worker
    * refuses a restore during anyway, or when another project has been
    * opened since the restore was asked for.
+   *
+   * The code a text edit in the preview (D209) or the Content tab (D218)
+   * wrote (`kind` 'edit') is held the same way: it is a checkpoint the
+   * Worker has just accepted.
    */
   async adoptCheckpoint(
     projectId: string,
     snapshot: ProjectSnapshot,
+    kind: 'restore' | 'edit' = 'restore',
   ): Promise<boolean> {
     // Not under a reply on its way either, whose brief was written for the
     // code being replaced (Codex review of internal PR 360); the History pane offers
@@ -1073,7 +1126,9 @@ export class BuilderSession {
       timeline: this.#append(
         state.timeline,
         'info',
-        `Restored the checkpoint at revision ${snapshot.revision}`,
+        kind === 'edit'
+          ? `Saved your edit as revision ${snapshot.revision}`
+          : `Restored the checkpoint at revision ${snapshot.revision}`,
       ),
     }));
     return true;
@@ -1316,6 +1371,7 @@ export class BuilderSession {
     this.#ledger = new RunBudgetLedger(this.#budgetLimits);
     this.#entrySeq = 0;
     this.#turnSeq = 0;
+    this.#dropReferenceImages();
     this.#state = {
       ...initialState(this.#ledger.report()),
       knowledge,
@@ -1827,6 +1883,9 @@ export class BuilderSession {
     // it, so this counts the worst case (`MAX_REFERENCE_CHARS`) rather than
     // zero -- the same reasoning as `baseChars`: an estimate that ignores a
     // real cost is not an estimate a budget can be checked against.
+    // Captured now: screenshots attached while this build runs are the
+    // next build's.
+    const attachedScreenshots = this.#state.referenceImages;
     const inputTokens =
       estimateTokens(trimmed) +
       estimateTokensForChars(baseChars) +
@@ -1836,7 +1895,9 @@ export class BuilderSession {
       // part of what this run spends. Counted from the document actually
       // being sent rather than from its cap, because unlike a reference URL
       // this content is already in hand.
-      (mockup ? estimateTokensForChars(mockup.html.length) : 0);
+      (mockup ? estimateTokensForChars(mockup.html.length) : 0) +
+      // Reference screenshots (D251): what the Worker counts for each.
+      attachedScreenshots.length * REFERENCE_IMAGE_TOKENS;
     let reservation;
     try {
       reservation = this.#ledger.reserve({
@@ -1998,9 +2059,14 @@ export class BuilderSession {
         // conversation saved while the build runs names the build a
         // reopened project asks after.
         (serverRunId) => {
+          // The build has the screenshots now; they are not kept (D251).
+          for (const shot of attachedScreenshots) revokePreview(shot);
           this.#patch(epoch, (state) => ({
             ...state,
             serverRunId,
+            referenceImages: state.referenceImages.filter(
+              (shot) => !attachedScreenshots.includes(shot),
+            ),
             transcript: this.#closeTurn(state.transcript, { serverRunId }),
           }));
         },
@@ -2025,6 +2091,9 @@ export class BuilderSession {
               id: this.#state.galleryStyle,
               colors: this.#state.galleryColors,
             }
+          : null,
+        attachedScreenshots.length
+          ? referenceImagesBody(attachedScreenshots)
           : null,
       );
     } catch (error) {

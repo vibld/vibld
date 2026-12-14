@@ -27,6 +27,7 @@ export const PRICE_LOOKUP_KEYS = [
   'vibld_ship_monthly',
   'vibld_ship_annual',
   'vibld_topup',
+  'vibld_event_pass',
 ];
 
 /**
@@ -54,6 +55,8 @@ export const PRICE_AMOUNTS = {
   vibld_ship_monthly: 4900,
   vibld_ship_annual: 49000,
   vibld_topup: 1000,
+  // The Event pass (D297, D298): $49 one time.
+  vibld_event_pass: 4900,
 };
 
 /**
@@ -128,7 +131,45 @@ export const PRODUCT_COPY = {
       'One-time credit top-up: $8 of included model spend, expires 12 months from purchase.',
     included_credit_usd: '8',
   },
+  event_pass: {
+    description:
+      'One site for 12 months on your own domain, private if you want it, with $8 of included model spend. No subscription.',
+    included_credit_usd: '8',
+  },
 };
+
+/**
+ * Prices `apply` creates, with a product of their own, when Stripe has no
+ * price under the key: ones whose product did not exist before them. Every
+ * other missing key is only reported, since nothing here knows which
+ * existing product it belongs on.
+ */
+export const NEW_PRODUCTS = {
+  vibld_event_pass: { name: 'vibld Event pass', tier: 'event_pass' },
+};
+
+/** The product and one-time price bodies that create a `NEW_PRODUCTS` key. */
+export function newProductBodies(lookupKey) {
+  const product = NEW_PRODUCTS[lookupKey];
+  if (!product) return null;
+  const copy = PRODUCT_COPY[product.tier];
+  return {
+    product: {
+      name: product.name,
+      description: copy.description,
+      metadata: {
+        vibld_tier: product.tier,
+        included_credit_usd: copy.included_credit_usd,
+      },
+    },
+    price: {
+      currency: 'usd',
+      unit_amount: PRICE_AMOUNTS[lookupKey],
+      lookup_key: lookupKey,
+      metadata: { [PLAN_KEY_METADATA]: lookupKey },
+    },
+  };
+}
 
 /**
  * The update a product needs to match `PRODUCT_COPY`, or null when it
@@ -556,8 +597,38 @@ async function configureStripe(key, apply, report) {
     );
   }
   const { missing, moves } = plannedPriceMoves(prices.json.data);
-  for (const key of missing) {
-    report.fail(`No Stripe price has lookup key \`${key}\`.`);
+  for (const lookupKey of missing) {
+    const bodies = newProductBodies(lookupKey);
+    if (!bodies) {
+      report.fail(`No Stripe price has lookup key \`${lookupKey}\`.`);
+      continue;
+    }
+    if (!apply) {
+      report.line(
+        `- Would create "${bodies.product.name}" at ${bodies.price.unit_amount / 100} USD one-time (\`${lookupKey}\`).`,
+      );
+      continue;
+    }
+    const product = await stripe(key, 'POST', '/products', bodies.product);
+    if (product.status !== 200) {
+      report.fail(
+        `Could not create "${bodies.product.name}": ${stripeError(product)}`,
+      );
+      continue;
+    }
+    const price = await stripe(key, 'POST', '/prices', {
+      ...bodies.price,
+      product: product.json.id,
+    });
+    if (price.status !== 200) {
+      report.fail(
+        `Could not create the price \`${lookupKey}\`: ${stripeError(price)}`,
+      );
+      continue;
+    }
+    report.line(
+      `- Created "${bodies.product.name}" (\`${product.json.id}\`) at ${bodies.price.unit_amount / 100} USD one-time (\`${lookupKey}\`).`,
+    );
   }
   for (const move of moves) {
     const what = `\`${move.key}\` from ${move.from.unit_amount / 100} to ${move.body.unit_amount / 100} ${move.body.currency.toUpperCase()}`;

@@ -1,4 +1,4 @@
-import { Link } from 'react-router';
+import { Link, useLoaderData } from 'react-router';
 import type { StylePresetId } from '@vibld/ai/style-presets';
 
 import {
@@ -18,7 +18,9 @@ import {
   SectionHead,
   SignupCreditLine,
 } from '../components/Sections';
+import { AnatomyFigure } from '../components/AnatomyFigure';
 import { SiteMiniature } from '../components/SiteMiniature';
+import { TemplatePreview } from '../components/TemplatePreview';
 import { UseCaseVisual } from '../components/UseCaseVisual';
 import { catalogue } from '../catalogue';
 import { DEMO_SITES, DEMO_SITE_IDS } from '../demo-sites';
@@ -29,6 +31,7 @@ import { faqSchema, softwareApplicationSchema } from '../schema';
 import { SITE, metaFor, organizationSchema } from '../site';
 import { USE_CASES } from '../use-cases';
 import { approxCount } from '../counts';
+import { PRESS } from '../anatomy/press';
 
 /**
  * The home page, in the "Live Build" direction Chris approved (2026-09-27):
@@ -63,12 +66,46 @@ export function meta() {
   ];
 }
 
+/**
+ * The design the "Yes! / But..." section draws (D258), read at build time
+ * from the same cards /templates lists. The catalog stays in the loader,
+ * out of the browser bundle.
+ */
+export const COMPARISON_DESIGN = 'ember-route';
+
+export async function loader() {
+  const { templateCatalog } = await import('../template-cards.server');
+  const { cards } = await templateCatalog();
+  const cinematic = cards.filter((card) => card.batch === 'cinematic-hero');
+  const card = cinematic.find((c) => c.id === COMPARISON_DESIGN);
+  if (!card?.preview) {
+    throw new Error(
+      `The home page's comparison design ${COMPARISON_DESIGN} has no card`,
+    );
+  }
+  // Only this design's faces, not the whole catalog's stylesheet the
+  // template pages load: one rule per face, one face per line.
+  const { default: faces } =
+    await import('../../public/fonts/templates/faces.css?raw');
+  const wanted = card.faces.map((face) => `font-family:"tf-${face.family}"`);
+  const faceCss = faces
+    .split('\n')
+    .filter((rule) => wanted.some((name) => rule.includes(name)))
+    .join('\n');
+  return {
+    comparison: { href: card.href, name: card.name, preview: card.preview },
+    faceCss,
+    cinematicCount: cinematic.length,
+  };
+}
+
 export default function Home() {
   return (
     <LiveBuild>
       <Hero />
       <HowItWorks />
       <Styles />
+      <Comparison />
       <WhatYouGet />
       <UseCases />
       <Pricing />
@@ -143,6 +180,9 @@ function HowItWorks() {
           title="Seven steps, and you can see every one"
           lede="Each step leaves something you can look at: a spec, files, a check report, a preview. Nothing is public until you publish it."
         />
+        <div className="vb-fig-row">
+          <AnatomyFigure figure={PRESS} />
+        </div>
         <FlowStepper />
         <FlowList />
         <p className="lb-more-link">
@@ -161,7 +201,7 @@ const HOME_TILES: readonly StylePresetId[] = [
   'brutalism',
   'aurora',
   'liquidGlass',
-  'neumorphism',
+  'claymorphism',
   'retrowave',
   'editorial',
   'warmTerminal',
@@ -241,12 +281,66 @@ function Styles() {
   );
 }
 
+/**
+ * "Yes! / But..." (D258): a Cinematic design as a build starts from it,
+ * above a gray wireframe of the same layout, which is what the layout alone
+ * gives. The pattern is from the Cinematic Hero brief Chris shared.
+ */
+function Comparison() {
+  const { comparison, cinematicCount, faceCss } =
+    useLoaderData<typeof loader>();
+  return (
+    <section className="lb-section" aria-labelledby="compare-title">
+      <style>{faceCss}</style>
+      <div className="lb-wrap">
+        <SectionHead
+          number="03"
+          eyebrow="Art direction"
+          id="compare-title"
+          title="Any builder can lay out a page"
+          lede="The layout is the easy part. A build also needs the picture, the type and the color, and vibld's catalog gives it designs made for its subject to start from."
+        />
+        <div className="lb-yesbut">
+          <figure className="lb-yesbut__row">
+            <p className="lb-msg lb-msg--yes">Yes!</p>
+            <div className="lb-yesbut__frame">
+              <TemplatePreview spec={comparison.preview} />
+            </div>
+            <figcaption className="lb-yesbut__cap">
+              <Link className="lb-link" to={comparison.href}>
+                {comparison.name}
+              </Link>
+              , one of {approxCount(cinematicCount)} Cinematic designs, each
+              made around one image.
+            </figcaption>
+          </figure>
+          <figure className="lb-yesbut__row">
+            <p className="lb-msg lb-msg--but">But…</p>
+            <div className="lb-yesbut__frame">
+              <TemplatePreview spec={comparison.preview} wire />
+            </div>
+            <figcaption className="lb-yesbut__cap">
+              The same layout with nothing behind it: a headline, a button and a
+              gray box where the picture goes.
+            </figcaption>
+          </figure>
+        </div>
+        <p className="lb-more-link">
+          <Link className="lb-link" to="/templates/websites/cinematic">
+            Browse the Cinematic designs
+          </Link>
+        </p>
+      </div>
+    </section>
+  );
+}
+
 function WhatYouGet() {
   return (
     <section className="lb-section" aria-labelledby="features-title">
       <div className="lb-wrap">
         <SectionHead
-          number="03"
+          number="04"
           eyebrow="What you get"
           id="features-title"
           title="A project you can read, run and move"
@@ -269,7 +363,7 @@ function UseCases() {
     <section className="lb-section" aria-labelledby="uses-title">
       <div className="lb-wrap">
         <SectionHead
-          number="04"
+          number="05"
           eyebrow="Use cases"
           id="uses-title"
           title="Sites and apps, from one sentence"
@@ -317,7 +411,7 @@ function Pricing() {
     <section className="lb-section" aria-labelledby="pricing-title">
       <div className="lb-wrap">
         <SectionHead
-          number="05"
+          number="06"
           eyebrow="Pricing"
           id="pricing-title"
           title="A price, and the model spend it includes"
@@ -345,7 +439,7 @@ function Questions() {
     <section className="lb-section" aria-labelledby="questions-title">
       <div className="lb-wrap">
         <SectionHead
-          number="06"
+          number="07"
           eyebrow="Questions"
           id="questions-title"
           title="The short answers"

@@ -23,7 +23,10 @@ import {
 } from '@vibld/ai/style-gallery';
 import { STYLE_GALLERY_INDEX } from '@vibld/ai/style-gallery-index';
 
+import { FIGURE_TEMPLATES } from './figures.ts';
 import { LAYERS } from './layers.ts';
+import { COMPETITORS } from './competitors.ts';
+import { NICHES } from './niches.ts';
 import { USE_CASES } from './use-cases.ts';
 import { approxCount } from './counts.ts';
 
@@ -35,6 +38,12 @@ const stylesIn = (sub: { group: string; slug: string }) =>
     (style) =>
       sub.group === 'websites' &&
       styleSubcategory(style.group)?.slug === sub.slug,
+  ).length;
+
+/** The figure templates (app/figures.ts) listed in a subcategory. */
+const figuresIn = (sub: { group: string; slug: string }) =>
+  FIGURE_TEMPLATES.filter(
+    (figure) => sub.group === 'websites' && figure.subcategory === sub.slug,
   ).length;
 
 export interface SiteRoute {
@@ -143,9 +152,10 @@ export const SITE = {
    * they are one set. Revised 2026-10-07, when the welcome credit was
    * retired (D163), 2026-10-09, when the stock photo services were added
    * as subprocessors (D176), and 2026-10-11, when the Privacy Policy gained
-   * its AI assistants section (D220).
+   * its AI assistants section (D220), and 2026-10-12, when it said standing
+   * instructions and style preferences are also stored on the server.
    */
-  legalEffectiveDate: '2026-10-11',
+  legalEffectiveDate: '2026-10-12',
   /**
    * Decisions BRAND-01 -- searching "vibld" returns Bible-study sites, because
    * Google reads the word as a misspelling of "Bible". Nothing on-page fixes
@@ -161,6 +171,18 @@ export const SITE = {
     // 2026-09-29: it exists, is named vibld, and links to https://vibld.com/.
     'https://www.linkedin.com/company/vibld',
   ] as readonly string[],
+  /**
+   * Google's source preferences tool, opened on this site
+   * (https://developers.google.com/search/docs/appearance/preferred-sources).
+   * A reader who adds vibld there sees it marked "preferred" in Top Stories,
+   * AI Mode and AI Overviews. The deeplink, not Google's button: the button
+   * loads a script from news.google.com on every page that shows it, and
+   * the Cookie Notice says nothing is requested from Google until a visitor
+   * agrees to analytics. Always the production domain, even on a preview:
+   * only a domain Google has indexed is in the tool, never a path.
+   */
+  googlePreferredSourceUrl:
+    'https://www.google.com/preferences/source?q=vibld.com',
   /** The social card built by the brand system (internal issue 7). Absolute URL is filled in against SITE.url; see `metaFor`. */
   ogImage: '/og-image.png',
   ogImageAlt:
@@ -320,6 +342,14 @@ export const DOC_GUIDES: DocGuide[] = [
       'Download the project, push it to GitHub, or publish it, and what each one produces.',
   },
   {
+    slug: 'data-portability',
+    track: 'hosted',
+    label: 'Data portability',
+    title: `Data portability | ${SITE.name} docs`,
+    description:
+      'Everything a project is made of, how each part comes out, and in which format.',
+  },
+  {
     slug: 'credits-and-plans',
     track: 'hosted',
     label: 'Credits and plans',
@@ -422,6 +452,28 @@ export const ROUTES: SiteRoute[] = [
     description: useCase.description,
   })),
   {
+    path: '/for',
+    title: `Who vibld is for | ${SITE.name}`,
+    description:
+      'Websites for churches, nonprofits, PTAs, HOAs, photographers, authors, bands, events, real estate agents, celebrations and local services, each with designs written for it.',
+  },
+  ...NICHES.map((niche) => ({
+    path: `/for/${niche.slug}`,
+    title: `${niche.title} | ${SITE.name}`,
+    description: niche.description,
+  })),
+  {
+    path: '/compare',
+    title: `Compare vibld with other AI builders | ${SITE.name}`,
+    description:
+      'vibld next to Lovable, Bolt, v0 and other AI builders: free plans, prices, the stack, hosting and whether you can take the code. Every fact links to its source.',
+  },
+  ...COMPETITORS.map((competitor) => ({
+    path: `/compare/${competitor.slug}`,
+    title: `vibld vs ${competitor.name} | ${SITE.name}`,
+    description: `vibld and ${competitor.name} side by side: free plan, cheapest plan, stack, backend, hosting, code export and GitHub. Facts only, each with its public source.`,
+  })),
+  {
     path: '/styles',
     title: `Styles | ${SITE.name}`,
     description:
@@ -440,12 +492,14 @@ export const ROUTES: SiteRoute[] = [
   {
     path: '/templates',
     title: `Templates | ${SITE.name}`,
-    description: `${approxCount(DESIGN_TEMPLATE_INDEX.filter((t) => t.format !== 'screen').length + STYLE_GALLERY_INDEX.length)} app and website designs and ${approxCount(DESIGN_TEMPLATE_INDEX.filter((t) => t.format === 'screen').length)} app screens to start from, each with a layout, a checked palette, typefaces and a build prompt.`,
+    description: `${approxCount(DESIGN_TEMPLATE_INDEX.filter((t) => t.format !== 'screen').length + STYLE_GALLERY_INDEX.length + FIGURE_TEMPLATES.length)} app and website designs and ${approxCount(DESIGN_TEMPLATE_INDEX.filter((t) => t.format === 'screen').length)} app screens to start from, each with a layout, a checked palette, typefaces and a build prompt.`,
   },
   ...TEMPLATE_GROUPS.map((group) => {
     const n =
       LISTED_TEMPLATES.filter((t) => templateGroup(t) === group.slug).length +
-      (group.slug === 'websites' ? STYLE_GALLERY_INDEX.length : 0);
+      (group.slug === 'websites'
+        ? STYLE_GALLERY_INDEX.length + FIGURE_TEMPLATES.length
+        : 0);
     return {
       path: `/templates/${group.slug}`,
       title: `${group.noun.charAt(0).toUpperCase()}${group.noun.slice(1)} templates | ${SITE.name}`,
@@ -459,7 +513,9 @@ export const ROUTES: SiteRoute[] = [
     const noun = TEMPLATE_GROUPS.find((g) => g.slug === sub.group)!.noun;
     const n =
       LISTED_TEMPLATES.filter((t) => templateSubcategories(t).includes(sub))
-        .length + stylesIn(sub);
+        .length +
+      stylesIn(sub) +
+      figuresIn(sub);
     return {
       path: `/templates/${sub.group}/${sub.slug}`,
       title: `${subcategoryTitle(sub)} | ${SITE.name}`,
@@ -479,6 +535,11 @@ export const ROUTES: SiteRoute[] = [
     path: `/templates/${layer.slug}`,
     title: `${layer.name}, a ${layer.kind === 'page' ? 'landing page' : 'page section'} from one prompt | ${SITE.name} templates`,
     description: `${layer.name}: ${layer.summary.charAt(0).toLowerCase()}${layer.summary.slice(1)} The live page and the prompt that made it.`,
+  })),
+  ...FIGURE_TEMPLATES.map((figure) => ({
+    path: `/templates/${figure.slug}`,
+    title: `${figure.name}, an interactive figure | ${SITE.name} templates`,
+    description: `${figure.name}: ${figure.summary.charAt(0).toLowerCase()}${figure.summary.slice(1)} Play with it live, then start a site with one from its brief.`,
   })),
   {
     path: '/inspiration',
@@ -539,10 +600,12 @@ export const PRODUCT_PAGES: { path: string; label: string }[] = [
   { path: '/styles', label: 'Styles' },
   { path: '/templates', label: 'Templates' },
   { path: '/use-cases', label: 'Use cases' },
+  { path: '/for', label: 'Who it is for' },
   { path: '/examples', label: 'Examples' },
   { path: '/showcase', label: 'Showcase' },
   { path: '/pricing', label: 'Pricing' },
   { path: '/roadmap', label: 'Roadmap' },
+  { path: '/compare', label: 'Compare' },
 ];
 
 export function routeFor(path: string): SiteRoute {
@@ -574,6 +637,16 @@ export function breadcrumbsFor(path: string): { name: string; path: string }[] {
       (useCase) =>
         [`/use-cases/${useCase.slug}`, useCase.label] as [string, string],
     ),
+    ...NICHES.map(
+      (niche) => [`/for/${niche.slug}`, niche.label] as [string, string],
+    ),
+    ...COMPETITORS.map(
+      (competitor) =>
+        [`/compare/${competitor.slug}`, `vibld and ${competitor.name}`] as [
+          string,
+          string,
+        ],
+    ),
     ['/inspiration', 'Inspiration'],
     ...TEMPLATE_GROUPS.map(
       (group) => [`/templates/${group.slug}`, group.label] as [string, string],
@@ -588,6 +661,10 @@ export function breadcrumbsFor(path: string): { name: string; path: string }[] {
     ),
     ...LAYERS.map(
       (layer) => [`/templates/${layer.slug}`, layer.name] as [string, string],
+    ),
+    ...FIGURE_TEMPLATES.map(
+      (figure) =>
+        [`/templates/${figure.slug}`, figure.name] as [string, string],
     ),
     ['/styles/gallery', 'Style gallery'],
     ...STYLE_GALLERY_INDEX.map(

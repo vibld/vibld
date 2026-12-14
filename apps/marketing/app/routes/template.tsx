@@ -35,10 +35,12 @@ export async function loader({ request }: Route.LoaderArgs) {
   const {
     findDesignTemplate,
     baselineFor,
+    designBrief,
     designsMergedInto,
     SCREEN_PATTERNS,
   } = await import('@vibld/ai/design-templates');
   const { MAX_COMPOSED_SCREENS } = await import('@vibld/ai/screen-patterns');
+  const { hiddenDesign } = await import('@vibld/ai/catalog-curation');
   const { contrastRatio } = await import('@vibld/ai/contrast');
   const template = findDesignTemplate(idOf(new URL(request.url).pathname));
   if (!template) throw data('Not found', { status: 404 });
@@ -61,6 +63,8 @@ export async function loader({ request }: Route.LoaderArgs) {
     ),
     template,
     baseline: baselineFor(template),
+    // The brief a build gets, with any catalog corrections (D254).
+    brief: designBrief(template.id)!,
     mergedIntoName: template.mergedInto
       ? (findDesignTemplate(template.mergedInto.slug)?.name ?? null)
       : null,
@@ -69,17 +73,19 @@ export async function loader({ request }: Route.LoaderArgs) {
       name: t.name,
       summary: t.summary,
     })),
-    // What a reader can add to this design (D110): every screen pattern,
-    // by name, and not its text, which the builder fetches itself.
+    // What a reader can add to this design (D110): every listed screen
+    // pattern (D254), by name, and not its text, which the builder fetches itself.
     screens:
       template.format === 'screen'
         ? []
-        : SCREEN_PATTERNS.map((screen) => ({
-            id: screen.id,
-            name: screen.name,
-            summary: screen.summary,
-            type: screen.category,
-          })),
+        : SCREEN_PATTERNS.filter((screen) => !hiddenDesign(screen.id)).map(
+            (screen) => ({
+              id: screen.id,
+              name: screen.name,
+              summary: screen.summary,
+              type: screen.category,
+            }),
+          ),
     maxScreens: MAX_COMPOSED_SCREENS,
     // Measured here, with vibld's own contrast code, rather than trusted.
     pairs: template.style.contrastChecks
@@ -122,6 +128,7 @@ export default function Template() {
   const {
     template: t,
     baseline,
+    brief,
     pairs,
     preview,
     faceCss,
@@ -135,7 +142,6 @@ export default function Template() {
   const useCase = USE_CASES.find((u) => u.slug === t.useCase);
   const colors = t.style.tokens.colors as Record<string, string>;
   const derived = new Set<string>(t.style.derived);
-  const brief = `${baseline.trim()}\n\n## ${t.name}\n\n${t.buildPrompt.trim()}\n`;
   // "Start from this template" (D106): the builder fills its composer from
   // the fragment, which never reaches a server (apps/web/src/templates).
   // Chosen screens go by id; the builder adds their text (D110).

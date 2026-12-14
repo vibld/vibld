@@ -302,6 +302,9 @@ export function selfHostConfig(app, base, settings) {
     if (s.builderDomain)
       vars.VIBLD_REFERRAL_ORIGIN = `https://${s.builderDomain}`;
     else delete vars.VIBLD_REFERRAL_ORIGIN;
+    // The forms inbox link in owner email (D281) points at this copy.
+    if (s.builderDomain) vars.VIBLD_APP_ORIGIN = `https://${s.builderDomain}`;
+    else delete vars.VIBLD_APP_ORIGIN;
     if (s.previewDomain) {
       vars.PUBLISH_HOSTNAME = s.previewDomain;
       delete vars.VIBLD_PREVIEW;

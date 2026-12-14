@@ -275,6 +275,81 @@ export async function unpublishProject(
   };
 }
 
+export type MoveResult =
+  | {
+      ok: true;
+      slug: string;
+      url: string;
+      /** The project the address came from, whose site is now down. */
+      fromProjectId: string;
+      /** This project's own address before, handed to that project, down. */
+      displaced: string | null;
+    }
+  | { ok: false; error: string; status: number };
+
+/**
+ * Give one of the caller's site addresses to `projectId` (D238). The
+ * publish service checks the slug is the caller's; the caller has checked
+ * the project is.
+ */
+export async function moveSiteAddress(
+  env: PublishServiceEnv,
+  userId: string,
+  projectId: string,
+  slug: string,
+): Promise<MoveResult> {
+  const response = await env.PUBLISH!.fetch(
+    new Request(new URL('/internal/move', INTERNAL_ORIGIN), {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        Authorization: `Bearer ${env.PUBLISH_INTERNAL_SECRET}`,
+      },
+      body: JSON.stringify({ userId, projectId, slug }),
+    }),
+  );
+  let body: unknown;
+  try {
+    body = await response.json();
+  } catch {
+    return {
+      ok: false,
+      error: 'The publish service returned an unreadable response.',
+      status: 502,
+    };
+  }
+  const record = (body ?? {}) as {
+    slug?: unknown;
+    url?: unknown;
+    fromProjectId?: unknown;
+    displaced?: unknown;
+    error?: unknown;
+  };
+  if (
+    response.ok &&
+    typeof record.slug === 'string' &&
+    typeof record.url === 'string' &&
+    typeof record.fromProjectId === 'string'
+  ) {
+    return {
+      ok: true,
+      slug: record.slug,
+      url: record.url,
+      fromProjectId: record.fromProjectId,
+      displaced: typeof record.displaced === 'string' ? record.displaced : null,
+    };
+  }
+  return {
+    ok: false,
+    error:
+      typeof record.error === 'string'
+        ? record.error
+        : 'Could not move this address.',
+    status:
+      response.status >= 400 && response.status < 500 ? response.status : 502,
+  };
+}
+
 export type HoldResult =
   | { ok: true; slug: string; state: 'held' | 'live' | 'down' }
   | { ok: false; error: string; status: number };

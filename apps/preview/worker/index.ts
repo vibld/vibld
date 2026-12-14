@@ -21,6 +21,7 @@ import {
   withoutGrantCookie,
 } from './share-route.ts';
 import { isCustomHost, isPublishedHost } from './publish-route.ts';
+import { previewFormResponse } from './forms-route.ts';
 import { signShare, verifyShare } from './share-token.ts';
 import {
   isProjectFileArray,
@@ -531,6 +532,9 @@ export default {
     // Select and Annotate (D188): the inspector on the preview's own
     // origin, and a tag loading it on each page (inspect-route.ts).
     if (isInspectorRequest(url)) return inspectorResponse();
+    // A form sent in a preview is answered here and kept nowhere (D281).
+    const form = previewFormResponse(request);
+    if (form) return form;
     const proxied = await proxyToSandbox(toSandbox(request), env);
     if (!proxied) return json({ error: 'Not found.' }, 404);
     return forBrowser(request, proxied);

@@ -1,3 +1,4 @@
+import { KEYS_FILE_PATH, MAX_KEYS_FILE_CHARS } from '@vibld/core';
 import type { ProjectFile } from '@vibld/core';
 import {
   DEV_PORT,
@@ -46,9 +47,9 @@ import type {
  * they are repeated here because this is where a path becomes a file on a
  * filesystem, and `preview-live-update.test.ts` in apps/web keeps the two
  * equal. apps/web counts only a project's own 50 files; this bound is that
- * plus the 29 Vibld may write on top (`MAX_VIBLD_FILES`, D236).
+ * plus the 40 Vibld may write on top (`MAX_VIBLD_FILES`, D236).
  */
-export const MAX_UPDATE_FILES = 79;
+export const MAX_UPDATE_FILES = 90;
 export const MAX_UPDATE_PATH_CHARS = 256;
 export const MAX_UPDATE_TOTAL_PATH_CHARS = 8000;
 export const MAX_UPDATE_CONTENT_CHARS = 160_000;
@@ -121,7 +122,13 @@ export function filesProblem(
   files: readonly ProjectFile[],
 ): string | undefined {
   if (files.length === 0) return "An update must carry the project's files.";
-  if (files.length > MAX_UPDATE_FILES) {
+  // The project's keys (D193) ride on top of its own limits, as the files
+  // Vibld writes do, under a bound of their own.
+  const keys = files.find((file) => file.path === KEYS_FILE_PATH);
+  if (keys && keys.content.length > MAX_KEYS_FILE_CHARS) {
+    return "The project's keys are too long.";
+  }
+  if (files.length - (keys ? 1 : 0) > MAX_UPDATE_FILES) {
     return `A project may contain at most ${MAX_UPDATE_FILES} files.`;
   }
   const seen = new Set<string>();
@@ -134,6 +141,7 @@ export function filesProblem(
     // to the order of the writes, and the recorded digest to the last.
     if (seen.has(file.path)) return `"${file.path}" appears twice.`;
     seen.add(file.path);
+    if (file === keys) continue;
     pathChars += file.path.length;
     if (pathChars > MAX_UPDATE_TOTAL_PATH_CHARS) {
       return 'The project has too many path characters.';

@@ -1,3 +1,4 @@
+import { ImageInputUnsupportedError } from './client.ts';
 import type {
   PlanClient,
   PlanCompletion,
@@ -282,6 +283,9 @@ export function createDeepseekPlanClient(
   return {
     id: 'deepseek',
     async createPlan(request: PlanRequest): Promise<PlanCompletion> {
+      // DeepSeek's API reads no images (D251).
+      if (request.images?.length)
+        throw new ImageInputUnsupportedError('DeepSeek');
       if (!apiKey) {
         throw new Error(
           'DEEPSEEK_API_KEY is not set, so no DeepSeek request can be made.',

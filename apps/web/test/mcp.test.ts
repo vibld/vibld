@@ -113,12 +113,18 @@ function deps(
     dailyBuildLimit: 20,
     api: async (method, path, body) => {
       calls.push({ method, path, ...(body !== undefined ? { body } : {}) });
-      return (
-        routes[`${method} ${path}`] ?? {
-          status: 404,
-          body: { error: 'Not found.' },
-        }
-      );
+      const route = routes[`${method} ${path}`];
+      if (route) return route;
+      // A preview sent the files it already serves, as every reuse is
+      // (D193): applied, with nothing changed.
+      const preview = routes['GET /api/preview'];
+      if (method === 'PATCH' && path === '/api/preview' && preview) {
+        return {
+          status: 200,
+          body: { outcome: 'applied', status: preview.body },
+        };
+      }
+      return { status: 404, body: { error: 'Not found.' } };
     },
     startBuild: async (body) => {
       builds.push(body);
@@ -538,7 +544,7 @@ describe('the MCP protocol', () => {
     assert.equal(body.error.code, -32601);
   });
 
-  it('lists the thirteen tools, each with a closed input schema', async () => {
+  it('lists the fifteen tools, each with a closed input schema', async () => {
     const response = await handleMcpMessage(
       rpc({ jsonrpc: '2.0', id: 2, method: 'tools/list' }),
       deps().value,
@@ -556,18 +562,27 @@ describe('the MCP protocol', () => {
         'start_build',
         'get_build_status',
         'get_preview_url',
+        'request_key',
         'list_files',
         'read_files',
+        'get_dependents',
         'write_files',
         'check_types',
         'list_checkpoints',
         'restore_checkpoint',
         'get_logs',
         'take_screenshot',
+        'sync_supabase',
       ],
     );
-    // Each can replace a project's code, so clients may confirm it.
-    for (const name of ['start_build', 'write_files', 'restore_checkpoint']) {
+    // Each can replace a project's code or, for sync_supabase, run its
+    // migrations on the owner's database, so clients may confirm it.
+    for (const name of [
+      'start_build',
+      'write_files',
+      'restore_checkpoint',
+      'sync_supabase',
+    ]) {
       const annotations = TOOLS.find((tool) => tool.name === name)
         ?.annotations as { destructiveHint?: boolean } | undefined;
       assert.equal(annotations?.destructiveHint, true, name);
@@ -611,12 +626,14 @@ describe('the MCP protocol', () => {
       [
         'list_files',
         'read_files',
+        'get_dependents',
         'write_files',
         'check_types',
         'list_checkpoints',
         'restore_checkpoint',
         'get_logs',
         'take_screenshot',
+        'sync_supabase',
       ],
     );
   });
@@ -630,7 +647,7 @@ describe('the MCP protocol', () => {
     const body = (await response.json()) as {
       result: { tools: { name: string }[] };
     };
-    assert.equal(body.result.tools.length, 12);
+    assert.equal(body.result.tools.length, 15);
     assert.ok(!body.result.tools.some((t) => t.name === 'take_screenshot'));
     const called = await handleMcpMessage(
       rpc({
@@ -903,6 +920,249 @@ describe('start_build', () => {
     ]);
   });
 
+  it('builds in a gallery style and saves it on the new project (D250)', async () => {
+    const d = deps({
+      routes: {
+        'GET /api/style-gallery?style=editorial-calm': {
+          status: 200,
+          body: { id: 'editorial-calm' },
+        },
+        'POST /api/projects': {
+          status: 201,
+          body: { project: { id: PROJECT } },
+        },
+      },
+    });
+    await callTool(d.value, 'start_build', {
+      prompt: 'Compliance software for small businesses',
+      styleId: 'editorial-calm',
+    });
+    assert.deepEqual(d.calls, [
+      { method: 'GET', path: '/api/style-gallery?style=editorial-calm' },
+      {
+        method: 'POST',
+        path: '/api/projects',
+        body: { settings: { galleryStyle: 'editorial-calm' } },
+      },
+    ]);
+    assert.deepEqual(d.builds, [
+      {
+        prompt: 'Compliance software for small businesses',
+        projectId: PROJECT,
+        galleryStyle: 'editorial-calm',
+      },
+    ]);
+  });
+
+  it('refuses a style the gallery does not have, before saving anything', async () => {
+    const d = deps({});
+    const result = await callTool(d.value, 'start_build', {
+      prompt: 'Add pricing',
+      projectId: PROJECT,
+      styleId: 'no-such-style',
+    });
+    assert.equal(result.isError, true);
+    assert.deepEqual(d.calls, [
+      { method: 'GET', path: '/api/style-gallery?style=no-such-style' },
+    ]);
+    assert.deepEqual(d.builds, []);
+  });
+
+  it("saves a named project's style only once its build is admitted", async () => {
+    const opened = {
+      [`GET /api/projects/${PROJECT}`]: {
+        status: 200,
+        body: { project: { id: PROJECT }, snapshot: null, build: null },
+      },
+      'GET /api/style-gallery?style=warm-trust': {
+        status: 200,
+        body: { id: 'warm-trust' },
+      },
+    };
+    const refused = deps({
+      routes: opened,
+      startBuild: async () => ({
+        ok: false,
+        status: 402,
+        error: 'No allowance left.',
+      }),
+    });
+    const result = await callTool(refused.value, 'start_build', {
+      prompt: 'Add pricing',
+      projectId: PROJECT,
+      styleId: 'warm-trust',
+    });
+    assert.equal(result.isError, true);
+    assert.equal(
+      refused.calls.some((c) => c.method === 'PATCH'),
+      false,
+      'a refused build leaves the style as it was',
+    );
+
+    const admitted = deps({ routes: opened });
+    await callTool(admitted.value, 'start_build', {
+      prompt: 'Add pricing',
+      projectId: PROJECT,
+      styleId: 'warm-trust',
+    });
+    assert.deepEqual(admitted.calls.at(-1), {
+      method: 'PATCH',
+      path: `/api/projects/${PROJECT}`,
+      body: { settings: { galleryStyle: 'warm-trust' } },
+    });
+  });
+
+  it("keeps a project's color edits when it is built again in its own style", async () => {
+    const colors = { 'color-accent': '#123456' };
+    const d = deps({
+      routes: {
+        [`GET /api/projects/${PROJECT}`]: {
+          status: 200,
+          body: {
+            project: {
+              id: PROJECT,
+              settings: { galleryStyle: 'warm-trust', galleryColors: colors },
+            },
+            snapshot: null,
+            build: null,
+          },
+        },
+        'GET /api/style-gallery?style=warm-trust': {
+          status: 200,
+          body: { id: 'warm-trust' },
+        },
+      },
+    });
+    await callTool(d.value, 'start_build', {
+      prompt: 'Add pricing',
+      projectId: PROJECT,
+      styleId: 'warm-trust',
+    });
+    assert.deepEqual(d.builds, [
+      {
+        prompt: 'Add pricing',
+        projectId: PROJECT,
+        galleryStyle: 'warm-trust',
+        galleryColors: colors,
+      },
+    ]);
+    assert.equal(
+      d.calls.some((c) => c.method === 'PATCH'),
+      false,
+      'saving the style again would clear its color edits',
+    );
+  });
+
+  it('builds a project in its saved style when none is named', async () => {
+    const colors = { 'color-accent': '#123456' };
+    const d = deps({
+      routes: {
+        [`GET /api/projects/${PROJECT}`]: {
+          status: 200,
+          body: {
+            project: {
+              id: PROJECT,
+              settings: { galleryStyle: 'warm-trust', galleryColors: colors },
+            },
+            snapshot: null,
+            build: null,
+          },
+        },
+        'GET /api/style-gallery?style=warm-trust': {
+          status: 200,
+          body: { id: 'warm-trust' },
+        },
+      },
+    });
+    await callTool(d.value, 'start_build', {
+      prompt: 'Add pricing',
+      projectId: PROJECT,
+    });
+    assert.deepEqual(d.builds, [
+      {
+        prompt: 'Add pricing',
+        projectId: PROJECT,
+        galleryStyle: 'warm-trust',
+        galleryColors: colors,
+      },
+    ]);
+    assert.equal(
+      d.calls.some((c) => c.method === 'PATCH'),
+      false,
+    );
+  });
+
+  it('leaves out a saved style the gallery no longer has', async () => {
+    const d = deps({
+      routes: {
+        [`GET /api/projects/${PROJECT}`]: {
+          status: 200,
+          body: {
+            project: { id: PROJECT, settings: { galleryStyle: 'gone' } },
+            snapshot: null,
+            build: null,
+          },
+        },
+      },
+    });
+    await callTool(d.value, 'start_build', {
+      prompt: 'Add pricing',
+      projectId: PROJECT,
+    });
+    assert.deepEqual(d.builds, [{ prompt: 'Add pricing', projectId: PROJECT }]);
+  });
+
+  it('refuses a follow-up when the saved style cannot be checked', async () => {
+    const d = deps({
+      routes: {
+        [`GET /api/projects/${PROJECT}`]: {
+          status: 200,
+          body: {
+            project: { id: PROJECT, settings: { galleryStyle: 'warm-trust' } },
+            snapshot: null,
+            build: null,
+          },
+        },
+        'GET /api/style-gallery?style=warm-trust': {
+          status: 503,
+          body: { error: 'Unavailable.' },
+        },
+      },
+    });
+    const result = await callTool(d.value, 'start_build', {
+      prompt: 'Add pricing',
+      projectId: PROJECT,
+    });
+    assert.equal(result.isError, true);
+    assert.deepEqual(d.builds, []);
+  });
+
+  it('says when an admitted build style could not be saved', async () => {
+    const d = deps({
+      routes: {
+        [`GET /api/projects/${PROJECT}`]: {
+          status: 200,
+          body: { project: { id: PROJECT }, snapshot: null, build: null },
+        },
+        'GET /api/style-gallery?style=warm-trust': {
+          status: 200,
+          body: { id: 'warm-trust' },
+        },
+        [`PATCH /api/projects/${PROJECT}`]: {
+          status: 500,
+          body: { error: 'Failed.' },
+        },
+      },
+    });
+    const result = await callTool(d.value, 'start_build', {
+      prompt: 'Add pricing',
+      projectId: PROJECT,
+      styleId: 'warm-trust',
+    });
+    assert.notEqual(result.isError, true);
+    assert.match(JSON.stringify(result), /could not be saved on the project/);
+  });
+
   it('changes an existing project from its accepted code', async () => {
     const d = deps({
       routes: {
@@ -1112,6 +1372,155 @@ describe('get_build_status', () => {
   });
 });
 
+describe('request_key (D193)', () => {
+  const keys = (body: unknown) => ({
+    [`GET /api/projects/${PROJECT}/keys`]: { status: 200, body },
+  });
+
+  it("links to the project's Keys tab with the name, and says what is set", async () => {
+    const d = deps({
+      routes: keys({
+        available: true,
+        keys: [{ name: 'VITE_STRIPE_KEY', last4: 'abcd', updatedAt: 'x' }],
+      }),
+    });
+    const result = await callTool(d.value, 'request_key', {
+      projectId: PROJECT,
+      name: 'VITE_MAPS_KEY',
+    });
+    assert.equal(result.isError, false);
+    assert.equal(
+      result.value.url,
+      `https://app.vibld.com/p/${PROJECT}?key=VITE_MAPS_KEY`,
+    );
+    assert.equal(result.value.set, false);
+    assert.deepEqual(result.value.keys, ['VITE_STRIPE_KEY']);
+    // Names only: nothing it returns carries a value or its last four.
+    assert.doesNotMatch(JSON.stringify(result.value), /abcd/);
+  });
+
+  it('sends a browser key to the preview and a secret to Supabase', async () => {
+    const d = deps({
+      routes: keys({
+        available: true,
+        keys: [{ name: 'STRIPE_SECRET_KEY', last4: 'abcd', updatedAt: 'x' }],
+      }),
+    });
+    const next = async (name: string) =>
+      String(
+        (await callTool(d.value, 'request_key', { projectId: PROJECT, name }))
+          .value.next,
+      );
+    assert.match(await next('VITE_MAPS_KEY'), /call get_preview_url/);
+    assert.match(await next('SUPABASE_ACCESS_TOKEN'), /call sync_supabase/);
+    const replaced = await next('STRIPE_SECRET_KEY');
+    assert.match(replaced, /already set/);
+    assert.match(replaced, /call sync_supabase/);
+  });
+
+  it('refuses a name no key may have, before asking anything', async () => {
+    const d = deps({ routes: keys({ available: true, keys: [] }) });
+    for (const name of ['SUPABASE_URL', 'VITE_', 'vite_maps']) {
+      const result = await callTool(d.value, 'request_key', {
+        projectId: PROJECT,
+        name,
+      });
+      assert.equal(result.isError, true);
+    }
+    assert.equal(d.calls.length, 0);
+  });
+
+  it("sends a ready preview of the same code this project's keys", async () => {
+    const opened = {
+      status: 200,
+      body: { snapshot: { revision: 'rev-4', files: [] } },
+    };
+    const d = deps({
+      routes: {
+        [`GET /api/projects/${PROJECT}`]: opened,
+        'GET /api/preview': {
+          status: 200,
+          body: { status: 'ready', url: 'https://p/', revision: 'rev-4' },
+        },
+        'PATCH /api/preview': {
+          status: 200,
+          body: {
+            outcome: 'applied',
+            status: { status: 'ready', url: 'https://p/', revision: 'rev-4' },
+          },
+        },
+      },
+    });
+    const result = await callTool(d.value, 'get_preview_url', {
+      projectId: PROJECT,
+    });
+    assert.equal(result.value.status, 'ready');
+    // Keys entered since it started, or a duplicate's preview with the
+    // same files: the revision cannot tell, so the files go again.
+    assert.deepEqual(d.calls.at(-1), {
+      method: 'PATCH',
+      path: '/api/preview',
+      body: { files: [], revision: 'rev-4', projectId: PROJECT },
+    });
+  });
+
+  it('says to try again where a ready preview of the same code could not be sent its keys', async () => {
+    const d = deps({
+      routes: {
+        [`GET /api/projects/${PROJECT}`]: {
+          status: 200,
+          body: { snapshot: { revision: 'rev-4', files: [] } },
+        },
+        'GET /api/preview': {
+          status: 200,
+          body: { status: 'ready', url: 'https://p/', revision: 'rev-4' },
+        },
+        'PATCH /api/preview': { status: 502, body: { error: 'Unreadable.' } },
+      },
+    });
+    const result = await callTool(d.value, 'get_preview_url', {
+      projectId: PROJECT,
+    });
+    assert.equal(result.isError, true);
+    assert.match(JSON.stringify(result.value), /Try again/);
+  });
+
+  it('asks again rather than report ready while a ready preview is busy', async () => {
+    const d = deps({
+      routes: {
+        [`GET /api/projects/${PROJECT}`]: {
+          status: 200,
+          body: { snapshot: { revision: 'rev-4', files: [] } },
+        },
+        'GET /api/preview': {
+          status: 200,
+          body: { status: 'ready', url: 'https://p/', revision: 'rev-4' },
+        },
+        'PATCH /api/preview': { status: 200, body: { outcome: 'busy' } },
+      },
+    });
+    const result = await callTool(d.value, 'get_preview_url', {
+      projectId: PROJECT,
+    });
+    assert.equal(result.value.status, 'installing');
+    assert.match(String(result.value.next), /again/);
+    assert.ok(
+      !d.calls.some(
+        (call) => call.method === 'POST' || call.method === 'DELETE',
+      ),
+    );
+  });
+
+  it('says so where the deployment cannot store keys', async () => {
+    const d = deps({ routes: keys({ available: false, keys: [] }) });
+    const result = await callTool(d.value, 'request_key', {
+      projectId: PROJECT,
+      name: 'VITE_MAPS_KEY',
+    });
+    assert.equal(result.isError, true);
+  });
+});
+
 describe('get_preview_url', () => {
   const opened = {
     status: 200,
@@ -1161,7 +1570,7 @@ describe('get_preview_url', () => {
     assert.deepEqual(d.calls.at(-1), {
       method: 'POST',
       path: '/api/preview',
-      body: opened.body.snapshot,
+      body: { ...opened.body.snapshot, projectId: PROJECT },
     });
   });
 
@@ -1189,7 +1598,7 @@ describe('get_preview_url', () => {
     assert.deepEqual(d.calls.at(-1), {
       method: 'PATCH',
       path: '/api/preview',
-      body: opened.body.snapshot,
+      body: { ...opened.body.snapshot, projectId: PROJECT },
     });
   });
 
@@ -1282,7 +1691,7 @@ describe('get_preview_url', () => {
     assert.deepEqual(d.calls.at(-1), {
       method: 'POST',
       path: '/api/preview',
-      body: opened.body.snapshot,
+      body: { ...opened.body.snapshot, projectId: PROJECT },
     });
   });
 
@@ -1387,7 +1796,64 @@ describe('the editing tools (D190)', () => {
     },
     get_logs: { projectId: PROJECT },
     take_screenshot: { projectId: PROJECT },
+    sync_supabase: { projectId: PROJECT },
   };
+
+  it("syncs the owner's Supabase as them, and passes on what stopped it", async () => {
+    const SYNC = `POST /api/projects/${PROJECT}/supabase/sync`;
+    const synced = deps({
+      routes: {
+        [SYNC]: {
+          status: 200,
+          body: {
+            ok: true,
+            ref: 'abcdefghijklmnopqrst',
+            secrets: 2,
+            migrations: ['20261021000001_create_todos.sql'],
+            unprotectedTables: ['notes'],
+            functions: ['checkout'],
+          },
+        },
+      },
+    });
+    const result = await callTool(synced.value, 'sync_supabase', {
+      projectId: PROJECT,
+    });
+    assert.equal(result.isError, false);
+    assert.deepEqual(
+      { ...result.value, next: typeof result.value.next },
+      {
+        secrets: 2,
+        migrations: ['20261021000001_create_todos.sql'],
+        functions: ['checkout'],
+        unprotectedTables: ['notes'],
+        next: 'string',
+      },
+    );
+    assert.deepEqual(synced.editCalls, [
+      { tool: 'sync_supabase', projectId: PROJECT },
+    ]);
+
+    const refused = deps({
+      routes: {
+        [SYNC]: {
+          status: 409,
+          body: {
+            ok: false,
+            error: 'Enter VITE_SUPABASE_URL in the Keys tab first.',
+          },
+        },
+      },
+    });
+    const failed = await callTool(refused.value, 'sync_supabase', {
+      projectId: PROJECT,
+    });
+    assert.equal(failed.isError, true);
+    assert.equal(
+      failed.value.error,
+      'Enter VITE_SUPABASE_URL in the Keys tab first.',
+    );
+  });
 
   it('counts every editing call, a read as much as a write, and no other tool', async () => {
     const d = deps({ routes: { [`GET ${FILES}`]: accepted } });
@@ -1437,6 +1903,7 @@ describe('the editing tools (D190)', () => {
           paths: Array.from({ length: 21 }, (_, i) => `f${i}.ts`),
         },
       ],
+      ['get_dependents', { projectId: PROJECT, paths: [] }],
       ['write_files', { projectId: PROJECT, files: [] }],
       ['write_files', { projectId: PROJECT, baseRevision: 'r0000000a' }],
       [
@@ -1510,6 +1977,50 @@ describe('the editing tools (D190)', () => {
     ]);
     assert.deepEqual(result.value.omitted, [{ path: 'second.ts', chars: 20 }]);
     assert.deepEqual(result.value.missing, ['gone.ts']);
+  });
+
+  it('lists what depends on a file, from the code it reads (D217)', async () => {
+    const d = deps({
+      routes: {
+        [`GET ${FILES}`]: code('r0000000a', [
+          {
+            path: 'src/App.tsx',
+            content:
+              'import Home from \'./pages/Home\';\nexport default function App() { return <Route path="/" element={<Home />} />; }',
+          },
+          {
+            path: 'src/pages/Home.tsx',
+            content:
+              "import { Button } from '@/components/button';\nexport default function Home() { return <Button />; }",
+          },
+          {
+            path: 'src/components/button.tsx',
+            content: 'export function Button() {}',
+          },
+        ]),
+      },
+    });
+    const result = await callTool(d.value, 'get_dependents', {
+      projectId: PROJECT,
+      paths: ['src/components/button.tsx', 'src/gone.tsx'],
+    });
+    assert.equal(result.value.revision, 'r0000000a');
+    assert.deepEqual(result.value.direct, [
+      {
+        path: 'src/pages/Home.tsx',
+        imports: 'src/components/button.tsx',
+        names: ['Button'],
+        line: 1,
+      },
+    ]);
+    assert.deepEqual(result.value.indirect, [
+      { path: 'src/App.tsx', via: 'src/pages/Home.tsx' },
+    ]);
+    assert.deepEqual(
+      (result.value.routes as { path: string }[]).map((route) => route.path),
+      ['/'],
+    );
+    assert.deepEqual(result.value.missing, ['src/gone.tsx']);
   });
 
   it('reads a file longer than one call in parts, from the offset each part names', async () => {
@@ -1729,6 +2240,7 @@ describe('the editing tools (D190)', () => {
           files: (answer.body as { snapshot: { files: unknown } }).snapshot
             .files,
           revision: 'r0000000d',
+          projectId: PROJECT,
         },
       });
       assert.equal(result.value.dryRun, true);

@@ -65,7 +65,7 @@ function header(request: Request, name: string): string {
  * it is read and abandoned the moment it passes the limit, rather than
  * buffered whole and measured afterwards.
  */
-async function readBounded(
+export async function readBounded(
   request: Request,
   limit: number,
 ): Promise<ArrayBuffer | 'too-large' | 'empty'> {

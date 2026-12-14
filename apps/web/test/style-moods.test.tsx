@@ -6,7 +6,7 @@ import type { Root } from 'react-dom/client';
 
 import {
   PRESET_MOODS,
-  STYLE_PRESETS,
+  LISTED_STYLE_PRESETS,
   findStylePreset,
 } from '@vibld/ai/style-presets';
 
@@ -52,9 +52,9 @@ async function mount(props: { prompt?: string; value?: 'dark' | null }) {
 describe('style moods in the picker (D76)', () => {
   it('shows every style until a mood is chosen, then only that mood', async () => {
     const view = await mount({});
-    assert.equal(view.styleChips().length, STYLE_PRESETS.length);
+    assert.equal(view.styleChips().length, LISTED_STYLE_PRESETS.length);
     await act(async () => view.moodChip('Calm').click());
-    const calm = STYLE_PRESETS.filter((preset) =>
+    const calm = LISTED_STYLE_PRESETS.filter((preset) =>
       PRESET_MOODS[preset.id].includes('calm'),
     ).map((preset) => preset.name);
     assert.deepEqual(
@@ -64,7 +64,7 @@ describe('style moods in the picker (D76)', () => {
     assert.equal(view.moodChip('Calm').getAttribute('aria-pressed'), 'true');
     // Choosing the mood again clears it.
     await act(async () => view.moodChip('Calm').click());
-    assert.equal(view.styleChips().length, STYLE_PRESETS.length);
+    assert.equal(view.styleChips().length, LISTED_STYLE_PRESETS.length);
     view.unmount();
   });
 

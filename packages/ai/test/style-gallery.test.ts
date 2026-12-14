@@ -9,7 +9,9 @@ import {
   importStyleGallery,
   readSource,
   takenNames,
+  withStyleSeeds,
 } from '../bin/import-style-gallery.ts';
+import { STYLE_SEEDS, STYLE_SEED_IDS, seedEntry } from '../src/style-seeds.ts';
 import {
   STYLE_GALLERY_CATEGORIES,
   STYLE_GALLERY_GROUPS,
@@ -31,7 +33,10 @@ import {
   styleTokensFile,
 } from '../src/style-gallery.ts';
 import { FONTSOURCE_WEIGHTS } from '../src/fontsource-weights.ts';
-import { STYLE_GALLERY_INDEX } from '../src/style-gallery-index.ts';
+import {
+  STYLE_GALLERY_INDEX,
+  STYLE_GALLERY_INDEX_ALL,
+} from '../src/style-gallery-index.ts';
 import type {
   StyleGalleryCatalog,
   StyleGalleryEntry,
@@ -363,9 +368,16 @@ describe('the imported style gallery', { skip: !stored }, () => {
   const text = stored ? readFileSync(STYLE_GALLERY_FILE, 'utf8') : '';
   const catalog = stored ? parseStyleGallery(text) : catalogOf([]);
 
-  it('holds all 1,342 entries, one per id', () => {
-    assert.equal(catalog.entries.length, 1342);
-    assert.equal(new Set(catalog.entries.map((e) => e.id)).size, 1342);
+  it('holds all 1,342 imported entries and the 6 starting styles, one per id', () => {
+    assert.equal(catalog.entries.length, 1348);
+    assert.equal(new Set(catalog.entries.map((e) => e.id)).size, 1348);
+    for (const id of STYLE_SEED_IDS) {
+      assert.deepEqual(
+        catalog.entries.find((e) => e.id === id),
+        seedEntry(STYLE_SEEDS.find((s) => s.id === id)!),
+        `${id} is stored as seedEntry writes it`,
+      );
+    }
   });
 
   it('has an index of every style by name, as an import writes it (D143)', () => {
@@ -374,7 +386,7 @@ describe('the imported style gallery', { skip: !stored }, () => {
       styleGalleryIndexModule(catalog),
     );
     assert.deepEqual(
-      STYLE_GALLERY_INDEX.map((s) => s.id),
+      STYLE_GALLERY_INDEX_ALL.map((s) => s.id),
       catalog.entries.map((e) => e.id),
     );
     assert.deepEqual(Object.keys(STYLE_GALLERY_INDEX[0]!).sort(), [
@@ -393,7 +405,7 @@ describe('the imported style gallery', { skip: !stored }, () => {
     }
     // Importing what is stored over what is stored changes nothing.
     const again = upsertStyleGallery(catalog, catalog);
-    assert.equal(again.changes.unchanged, 1342);
+    assert.equal(again.changes.unchanged, 1348);
     assert.equal(serializeStyleGallery(again.catalog), text);
   });
 
@@ -443,9 +455,9 @@ describe('the import from designs-v1', { skip: !hasSource }, () => {
       added: [],
       updated: [],
       removed: [],
-      unchanged: 1342,
+      unchanged: 1348,
     });
-    const source = readSource(checkout);
+    const source = withStyleSeeds(readSource(checkout));
     assert.deepEqual(
       catalog.entries.map((e) => e.id),
       source.entries.map((e) => e.id).sort(),

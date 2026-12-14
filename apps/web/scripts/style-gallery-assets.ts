@@ -21,6 +21,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { hiddenStyle } from '@vibld/ai/catalog-curation';
 import { parseStyleGallery, styleCardOf } from '@vibld/ai/style-gallery';
 
 export const STYLE_GALLERY_DATA = fileURLToPath(
@@ -47,7 +48,17 @@ export function writeStyleGalleryAssets(
   const catalog = parseStyleGallery(readFileSync(dataFile, 'utf8'));
   writeFileSync(
     join(root, 'cards.json'),
-    JSON.stringify(catalog.entries.map(styleCardOf)),
+    // The picker's cards. A hidden style (D253) keeps its card, marked, so
+    // the picker offers it to nobody new but a project that chose it keeps
+    // it; every style keeps its own file below, so that project keeps
+    // building.
+    JSON.stringify(
+      catalog.entries.map((e) =>
+        hiddenStyle(e.id)
+          ? { ...styleCardOf(e), hidden: true as const }
+          : styleCardOf(e),
+      ),
+    ),
   );
   writeFileSync(
     join(root, 'baseline.json'),

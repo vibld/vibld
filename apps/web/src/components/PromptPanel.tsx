@@ -17,6 +17,9 @@ import { buildEstimateText } from '../generation/build-estimate.ts';
 import { StyleDnaPanel } from './StyleDnaPanel.tsx';
 import { ScreenPicker } from './ScreenPicker.tsx';
 import { StyleGalleryPicker } from './StyleGalleryPicker.tsx';
+import { ReferenceScreenshots } from './ReferenceScreenshots.tsx';
+import type { AttachedScreenshot } from '../generation/reference-images-client.ts';
+import { supportsImageInput } from '@vibld/ai/reference-images';
 import { TemplatePicker } from './TemplatePicker.tsx';
 import { StylePicker } from './StylePicker.tsx';
 import {
@@ -109,6 +112,15 @@ export interface PromptPanelProps {
   galleryColors?: StyleColorEdits | null;
   onGalleryColorsChange?: (edits: StyleColorEdits | null) => void;
   /**
+   * Screenshots for the next build (D251). Offered only where something
+   * above holds them, since the build reads them from the session.
+   */
+  referenceImages?: AttachedScreenshot[];
+  onReferenceImagesChange?: (
+    list: AttachedScreenshot[],
+    from: AttachedScreenshot[],
+  ) => void;
+  /**
    * What the button beside the label says. "Start over" discards the
    * conversation in place; where the conversation is a saved project, the
    * same place offers a new project instead, which leaves this one intact.
@@ -163,6 +175,8 @@ export function PromptPanel({
   onGalleryStyleChange,
   galleryColors = null,
   onGalleryColorsChange,
+  referenceImages = [],
+  onReferenceImagesChange,
   resetLabel = 'Start over',
 }: PromptPanelProps) {
   // A template's brief, when vibld.com sent one (D106): filled once, to be
@@ -195,6 +209,9 @@ export function PromptPanel({
     };
   }, [sentBrief]);
   const [failNext, setFailNext] = useState(false);
+  // A screenshot upload in flight: Send waits for it, or the build would
+  // start without it and the next one would carry it (D251).
+  const [uploading, setUploading] = useState(false);
   const [ownStyle, setOwnStyle] = useState<StylePresetId | null>(null);
   const [ownReferenceUrl, setOwnReferenceUrl] = useState('');
   // Held above when a handler is given, and here otherwise. One of the two,
@@ -301,7 +318,7 @@ export function PromptPanel({
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (disabled || prompt.trim().length === 0) return;
+    if (disabled || uploading || prompt.trim().length === 0) return;
     onSubmit(
       prompt,
       failNext ? 'fail-validation' : 'succeed',
@@ -382,6 +399,7 @@ export function PromptPanel({
                   ? { onColorsChange: onGalleryColorsChange }
                   : {})}
                 disabled={disabled}
+                prompt={prompt}
               />
             ),
           },
@@ -390,7 +408,13 @@ export function PromptPanel({
     {
       id: 'reference',
       label: 'Reference',
-      value: referenceHost,
+      value:
+        referenceHost ??
+        (referenceImages.length === 1
+          ? '1 screenshot'
+          : referenceImages.length > 1
+            ? `${referenceImages.length} screenshots`
+            : null),
       about:
         "vibld reads this page's text, colors, fonts and spacing and uses them as a starting point. It adapts rather than copies. This project remembers it: every build reads it until you clear the field.",
       body: (
@@ -417,6 +441,15 @@ export function PromptPanel({
             }}
             disabled={disabled}
           />
+          {onReferenceImagesChange && state.generation === 'model' ? (
+            <ReferenceScreenshots
+              value={referenceImages}
+              onChange={onReferenceImagesChange}
+              canRead={supportsImageInput(chosenModel?.provider ?? '')}
+              disabled={disabled}
+              onBusyChange={setUploading}
+            />
+          ) : null}
         </>
       ),
     },
@@ -724,7 +757,7 @@ export function PromptPanel({
             <button
               type="submit"
               className="button button--primary"
-              disabled={disabled || prompt.trim().length === 0}
+              disabled={disabled || uploading || prompt.trim().length === 0}
             >
               {state.running
                 ? 'Generating…'

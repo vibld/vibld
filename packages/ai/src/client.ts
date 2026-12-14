@@ -30,6 +30,13 @@ export interface PlanRequest {
    * own, so they send the two halves as one string and need nothing else.
    */
   cachePrefix?: string;
+  /**
+   * Reference screenshots the person attached to this build (D251), sent
+   * ahead of the text of the user message. Only clients whose provider
+   * reads images accept them (`supportsImageInput`); the others throw
+   * rather than send a request that leaves out what was asked for.
+   */
+  images?: readonly PlanImage[];
   model: string;
   maxTokens: number;
   effort: PlanEffort;
@@ -72,6 +79,32 @@ export interface PlanRequest {
    * estimate that turns this into money lives in one place already.
    */
   onPromptChars?: (characters: number) => void;
+}
+
+/** The image types a build accepts as a reference screenshot (D251). */
+export const PLAN_IMAGE_TYPES = [
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+] as const;
+export type PlanImageType = (typeof PLAN_IMAGE_TYPES)[number];
+
+/** One reference screenshot, as base64 with no `data:` prefix. */
+export interface PlanImage {
+  mediaType: PlanImageType;
+  data: string;
+}
+
+/**
+ * Thrown by a client whose provider cannot read images when a request
+ * carries some. The Worker refuses such a build before it is reserved, so
+ * reaching this is a bug, not something a person can cause.
+ */
+export class ImageInputUnsupportedError extends Error {
+  constructor(provider: string) {
+    super(`${provider} cannot read reference screenshots.`);
+    this.name = 'ImageInputUnsupportedError';
+  }
 }
 
 export interface PlanProgress {

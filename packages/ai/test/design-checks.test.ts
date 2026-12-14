@@ -9901,3 +9901,31 @@ describe('the motion table in the code (D75)', () => {
     assert.deepEqual(checks(report, 'warnings'), ['motion']);
   });
 });
+
+describe('content a build wrote (Codex review of #440)', () => {
+  it('is an error where a record does not fit its schema', () => {
+    const schema = JSON.stringify({
+      type: 'array',
+      items: {
+        type: 'object',
+        required: ['slug', 'title'],
+        properties: { slug: { type: 'string' }, title: { type: 'string' } },
+      },
+    });
+    const fits = checkDesign(
+      project({
+        'src/content/posts.schema.json': schema,
+        'src/content/posts/first.md': '---\ntitle: "First"\n---\n',
+      }),
+    );
+    assert.ok(!checks(fits, 'errors').includes('content'));
+    const report = checkDesign(
+      project({
+        'src/content/posts.schema.json': schema,
+        'src/content/posts/First.md': '---\ntitle: "First"\n---\n',
+      }),
+    );
+    const finding = report.errors.find((f) => f.check === 'content');
+    assert.match(finding?.detail ?? '', /lowercase/);
+  });
+});

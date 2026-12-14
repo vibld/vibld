@@ -2,16 +2,24 @@ import { canonicalModelId, isKnownModel } from '@vibld/ai';
 import { sanitizeStyleDna } from '@vibld/ai/style-dna';
 import { isStyleColorEdits, isStyleGalleryId } from '@vibld/ai/style-gallery';
 import { isStylePresetId } from '@vibld/ai/style-presets';
+import { markdownFileProblem, withMarkdownFile } from '@vibld/ai/markdown';
 import {
   DEFAULT_PROJECT_NAME,
   MAX_TRANSCRIPT_BYTES,
   cleanProjectName,
+  contentEditProblem,
   copyName,
+  hashSitePassword,
+  isSiteAccessMode,
+  newSiteLinkKey,
   parseTranscript,
+  SITE_LINK_PARAM,
+  sitePasswordProblem,
   revisionFor,
   subdomainOrigin,
+  withCollectionIndexes,
 } from '@vibld/core';
-import type { ProjectFile, TranscriptTurn } from '@vibld/core';
+import type { ProjectFile, SiteAccessMode, TranscriptTurn } from '@vibld/core';
 
 import {
   PROJECT_CHECKPOINTS_ROUTE,
@@ -252,6 +260,33 @@ export function projectView(project: ProjectRecord, links?: ProjectLinks) {
         }
       : null,
     seo: project.seo,
+    badge: project.badge,
+    affiliate: project.affiliate,
+    access: accessView(project, hostname),
+    // The Event pass in force (D297), with when the last one bought ends.
+    eventPass: project.eventPassEndsAt
+      ? { endsAt: project.eventPassEndsAt }
+      : null,
+  };
+}
+
+/**
+ * Who may open the site (D295), as its owner sees it: whether a password
+ * is set, never the hash, and the private link, which is the owner's to
+ * copy, once the site has an address and the link a key.
+ */
+function accessView(project: ProjectRecord, hostname: string) {
+  const { mode, passwordHash, linkKey } = project.access;
+  return {
+    mode,
+    passwordSet: passwordHash !== null,
+    // The key alone too, so the builder can show the link as soon as a
+    // first publish gives the site its address.
+    linkKey,
+    link:
+      project.site && linkKey
+        ? `${subdomainOrigin(project.site.slug, hostname)}/?${SITE_LINK_PARAM}=${linkKey}`
+        : null,
   };
 }
 
@@ -343,8 +378,46 @@ interface ProjectPatch {
   settings?: Partial<ProjectSettings>;
   transcript?: TranscriptTurn[];
   seo?: Partial<ProjectSeo>;
+  badge?: boolean;
+  affiliate?: boolean;
+  access?: AccessPatch;
   /** Absent from a builder older than versions, whose save always wins. */
   guard?: SaveGuard;
+}
+
+/** A change to who may open the site (D295). */
+interface AccessPatch {
+  mode?: SiteAccessMode;
+  /** A new password, as typed. Hashed before it is stored. */
+  password?: string;
+  /** A new private link, which turns the one sent before off. */
+  newLink?: true;
+}
+
+function parseAccessPatch(raw: unknown): GuardResult<AccessPatch> {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    return fail(400, '"access" must be an object.');
+  }
+  const input = raw as Record<string, unknown>;
+  const access: AccessPatch = {};
+  if ('mode' in input) {
+    if (!isSiteAccessMode(input.mode)) {
+      return fail(400, '"access.mode" must be "public", "link" or "password".');
+    }
+    access.mode = input.mode;
+  }
+  if ('password' in input) {
+    const problem = sitePasswordProblem(input.password);
+    if (problem) return fail(400, problem);
+    access.password = input.password as string;
+  }
+  if ('newLink' in input) {
+    if (input.newLink !== true) {
+      return fail(400, '"access.newLink" must be true.');
+    }
+    access.newLink = true;
+  }
+  return { ok: true, value: access };
 }
 
 /**
@@ -480,6 +553,23 @@ export function parseProjectPatch(body: unknown): GuardResult<ProjectPatch> {
     const seo = parseProjectSeo(raw.seo);
     if (!seo.ok) return seo;
     patch.seo = seo.value;
+  }
+  if ('badge' in raw) {
+    if (typeof raw.badge !== 'boolean') {
+      return fail(400, '"badge" must be true or false.');
+    }
+    patch.badge = raw.badge;
+  }
+  if ('affiliate' in raw) {
+    if (typeof raw.affiliate !== 'boolean') {
+      return fail(400, '"affiliate" must be true or false.');
+    }
+    patch.affiliate = raw.affiliate;
+  }
+  if ('access' in raw) {
+    const access = parseAccessPatch(raw.access);
+    if (!access.ok) return access;
+    patch.access = access.value;
   }
   if ('version' in raw) {
     if (!Number.isSafeInteger(raw.version) || (raw.version as number) < 0) {
@@ -743,17 +833,18 @@ export async function handleProjects(
 
   if (route === '/api/projects') {
     if (method === 'GET') {
-      const [projects, tier, maxActive] = await Promise.all([
+      const [projects, tier, maxActive, active] = await Promise.all([
         store.list(userId),
         tierOf(userId),
         limitOf(userId),
+        // Not archived, and without an Event pass in force (D297).
+        store.activeCount(userId),
       ]);
       return json({
         projects: projects.map(view),
         limits: {
           tier,
-          active: projects.filter((project) => project.archivedAt === null)
-            .length,
+          active,
           maxActive,
         },
       });
@@ -828,6 +919,9 @@ export async function handleProjects(
         // Live only on positive evidence: this row's publish is the
         // revision being served. Never inferred from being newest.
         live: serving !== null && generation === serving,
+        // Where it is, so a builder that lost a publish's reply and finds
+        // it here can link to the site (D239).
+        url: `${subdomainOrigin(entry.slug, links.publishHostname)}/`,
       })),
     });
   }
@@ -1044,6 +1138,17 @@ export async function handleProjects(
     return changedRefusal(project.version);
   }
 
+  // A password site needs a password, set now or before, or it would let
+  // nobody in, and the owner would only find out from a guest. Asked
+  // before anything is written, so a refused save changes nothing.
+  if (
+    patch.value.access?.mode === 'password' &&
+    patch.value.access.password === undefined &&
+    project.access.passwordHash === null
+  ) {
+    return json({ error: 'Set a password for the site first.' }, 400);
+  }
+
   // The one change that can be refused, first, so a refused unarchive
   // writes nothing else either and the builder is told plainly why.
   if (patch.value.archived === false && project.archivedAt !== null) {
@@ -1063,6 +1168,30 @@ export async function handleProjects(
   }
   if (patch.value.seo !== undefined) {
     await store.saveSeo(userId, project.id, patch.value.seo, at);
+  }
+  if (patch.value.badge !== undefined) {
+    await store.saveBadge(userId, project.id, patch.value.badge, at);
+  }
+  if (patch.value.affiliate !== undefined) {
+    await store.saveAffiliate(userId, project.id, patch.value.affiliate, at);
+  }
+  if (patch.value.access !== undefined) {
+    const { mode, password, newLink } = patch.value.access;
+    // A link site gets its key the first time it needs one.
+    const needsKey =
+      newLink || (mode === 'link' && project.access.linkKey === null);
+    await store.saveAccess(
+      userId,
+      project.id,
+      {
+        ...(mode ? { mode } : {}),
+        ...(password !== undefined
+          ? { passwordHash: await hashSitePassword(password) }
+          : {}),
+        ...(needsKey ? { linkKey: newSiteLinkKey() } : {}),
+      },
+      at,
+    );
   }
   if (content) {
     const saved = await store.saveContent(
@@ -1328,10 +1457,32 @@ async function editFiles(
   if (merged.value.length === 0) {
     return json({ error: 'A project needs at least one file.' }, 400);
   }
-  const whole = parseProjectFiles(merged.value, DEFAULT_LIMITS);
+  // A Markdown collection's module (D241) follows its records, so a record
+  // written here, by the Content tab or by MCP, has its page with no build.
+  // The module imports the Markdown file, added here when the project's
+  // first collection is.
+  const whole = parseProjectFiles(
+    withMarkdownFile(withCollectionIndexes(merged.value)),
+    DEFAULT_LIMITS,
+  );
   if (!whole.ok) {
     return json({ error: `After this edit: ${whole.error}` }, whole.status);
   }
+  // A content file (D218) is held to the schema beside it, whichever of
+  // the two this edit wrote, so the form the builder draws from it can
+  // always read it back.
+  // Deleted paths too: removing a Markdown record (D241) can leave its
+  // collection short of the schema's minItems.
+  const unfit = contentEditProblem(
+    whole.value,
+    new Set([
+      ...parsed.value.files.map((file) => file.path),
+      ...parsed.value.remove,
+    ]),
+  );
+  if (unfit) return json({ error: unfit }, 422);
+  const helper = markdownFileProblem(whole.value);
+  if (helper) return json({ error: helper }, 422);
   // A dry run (D212) stops here, after every check an edit makes but the
   // ones only the write itself can make (a build started in between, a
   // revision that collides). It answers with what the edit would leave and

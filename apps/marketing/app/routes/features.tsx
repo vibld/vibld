@@ -1,5 +1,5 @@
 import { Link } from 'react-router';
-import { STYLE_PRESETS } from '@vibld/ai/style-presets';
+import { LISTED_STYLE_PRESETS } from '@vibld/ai/style-presets';
 import { STYLE_GALLERY_INDEX } from '@vibld/ai/style-gallery-index';
 
 import { FeatureBento, SectionHead } from '../components/Sections';
@@ -209,7 +209,7 @@ export default function Features() {
             number="02"
             eyebrow="Directions"
             id="directions-title"
-            title={`${approxCount(STYLE_PRESETS.length)} named styles, or three sketches`}
+            title={`${approxCount(LISTED_STYLE_PRESETS.length)} named styles, or three sketches`}
           />
           <FeatureGrid features={DIRECTIONS} />
           <p className="lb-more-link">

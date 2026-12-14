@@ -18,7 +18,8 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { DESIGN_TEMPLATE_INDEX } from '@vibld/ai/design-template-index';
+import { DESIGN_TEMPLATE_INDEX_ALL } from '@vibld/ai/design-template-index';
+import { hiddenDesign } from '@vibld/ai/catalog-curation';
 import { inspirationOf } from '@vibld/ai/catalog-inspiration';
 import { designBrief, findDesignTemplate } from '@vibld/ai/design-templates';
 import { parseStyleGallery, styleGalleryBrief } from '@vibld/ai/style-gallery';
@@ -37,13 +38,20 @@ export function writeTemplateAssets(
   const inspirationRoot = join(outDir, TEMPLATES_DIR, 'inspiration');
   mkdirSync(inspirationRoot, { recursive: true });
   let count = 0;
-  for (const template of DESIGN_TEMPLATE_INDEX) {
+  // Every design's brief, hidden ones too, so a project built on one keeps
+  // building (D254); only listed designs are offered as inspiration.
+  for (const template of DESIGN_TEMPLATE_INDEX_ALL) {
     const brief = designBrief(template.id);
     if (brief === undefined) continue;
     writeFileSync(join(root, `${template.id}.json`), JSON.stringify({ brief }));
     count += 1;
     const design = findDesignTemplate(template.id);
-    if (design && design.format === 'design' && !design.mergedInto) {
+    if (
+      design &&
+      design.format === 'design' &&
+      !design.mergedInto &&
+      !hiddenDesign(design.id)
+    ) {
       writeFileSync(
         join(inspirationRoot, `${template.id}.json`),
         JSON.stringify(inspirationOf(design)),

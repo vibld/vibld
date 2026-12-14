@@ -192,8 +192,25 @@ export const MAX_CHOSEN_MOCKUP_SECTION_CHARS = 28_500;
  * example scene, up to about 6,200 characters, take it to about 56,900.
  * The templated shadcn/ui components (D206) took it back to about 56,100:
  * their API is new text, but the instructions for writing them are gone.
+ * Raised to 60,000 for content collections (D211): about 2,500 characters
+ * that a request for a blog or a changelog pulls in, to about 58,800.
+ * Raised to 63,000 for the owner's Supabase backend (D232, D234): about
+ * 1,800 characters on migrations, row level security and Edge Functions,
+ * to about 61,800. Raised to 67,500 for service business sites (D300,
+ * D303): about 5,000 characters on a local business's content file (its
+ * schema included), structured data and booking, to about 66,800.
+ * Raised to 69,000 when the system prompt gained the FORMS section
+ * (D281), about 1,200 characters, to about 68,000.
+ * Raised to 72,000 for menus (D301): about 2,900 characters on the menu
+ * collection, its schema, printing and the QR code, to about 70,900.
+ * Raised to 73,000 for native booking (D300): a request for bookings the
+ * site takes itself gets about 2,700 characters on the booking component
+ * and the business's data migration in place of the embed's 1,600, to
+ * about 72,000.
+ * Raised to 75,000 for quote requests (D304): about 2,300 characters on
+ * the price file, its schema and the estimator, to about 74,400.
  */
-export const MAX_BUILD_FIXED_PROMPT_CHARS = 57_500;
+export const MAX_BUILD_FIXED_PROMPT_CHARS = 75_000;
 
 /**
  * The longest reference URL a request may carry (internal PR 189 review).

@@ -15,6 +15,7 @@ import {
   planKeyOf,
   tierForLookupKey,
 } from './stripe-client.ts';
+import { EVENT_PASS_PROJECT_METADATA_KEY } from './event-pass.ts';
 import { grantSignupCreditForCard } from './signup-grant.ts';
 import { monthKey } from './spend.ts';
 
@@ -295,6 +296,13 @@ async function applyCheckoutSessionCompleted(
     stripeCustomerId,
     Number.isFinite(creditUsdCents) ? creditUsdCents : TOPUP_CREDIT_USD_CENTS,
   );
+  // An Event pass (D297) is a top-up that also names a project: the credit
+  // above, and the pass here, under the same session, so a refund that
+  // finds the one finds the other.
+  const passProject = session.metadata?.[EVENT_PASS_PROJECT_METADATA_KEY];
+  if (passProject) {
+    await store.recordEventPass(session.id, userId, passProject);
+  }
 
   // The credit granted above and the money taken here are different numbers
   // and must not be conflated. `no_payment_required` is a settled state that
@@ -1234,6 +1242,12 @@ async function clawBackPurchase(
     suspends: reversal.cause === 'dispute',
     spentCents,
   });
+  // An Event pass bought with this payment ends with it (D297), refunded in
+  // part or in full or lost in a dispute alike. A top-up that bought no
+  // pass has no row to end.
+  if (kind === 'topup' && reversedUsdCents > 0) {
+    await store.revokeEventPass(payment.stripeObjectId);
+  }
 
   // After the row, so the allowance has already stopped by the time Stripe
   // is asked, and stays stopped if Stripe has to be asked again tomorrow.

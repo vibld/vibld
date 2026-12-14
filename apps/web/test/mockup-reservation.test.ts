@@ -235,7 +235,13 @@ describe('what a build reserves for its own prompt text', () => {
     'sequence timeline chart select combobox dialog popover security fintech',
     'health wellness education nonprofit game music photography travel',
     'real estate legal crypto ai video hero cinematic editorial 3d',
+    'free estimate',
   ].join(' ');
+
+  // A request for bookings the site takes itself pulls in native booking
+  // (D300) in place of the embed, and never on a health site (D303).
+  const NATIVE_BOOKING_SINK =
+    KITCHEN_SINK.replace('health ', '') + ' own booking system';
 
   // A gallery style's guidance (D146) stands in for a preset's and is
   // longer: the gallery's baseline rules plus the style's build prompt.
@@ -243,24 +249,26 @@ describe('what a build reserves for its own prompt text', () => {
 
   function largestFixedText(): number {
     const guidance = Math.max(
-      ...[null, ...STYLE_PRESETS.map((preset) => preset.id)].map(
-        (style) =>
-          buildUserPrompt({ prompt: KITCHEN_SINK }, style).length -
-          KITCHEN_SINK.length,
+      ...[null, ...STYLE_PRESETS.map((preset) => preset.id)].flatMap((style) =>
+        [KITCHEN_SINK, NATIVE_BOOKING_SINK].map(
+          (prompt) => buildUserPrompt({ prompt }, style).length - prompt.length,
+        ),
       ),
-      ...GALLERY.map(
-        (gallery) =>
-          buildUserPrompt(
-            { prompt: KITCHEN_SINK },
-            null,
-            null,
-            null,
-            null,
-            null,
-            null,
-            null,
-            gallery,
-          ).length - KITCHEN_SINK.length,
+      ...GALLERY.flatMap((gallery) =>
+        [KITCHEN_SINK, NATIVE_BOOKING_SINK].map(
+          (prompt) =>
+            buildUserPrompt(
+              { prompt },
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              gallery,
+            ).length - prompt.length,
+        ),
       ),
     );
     // Whichever system prompt is longest: the single-response one, or

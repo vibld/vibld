@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { STYLE_PRESETS } from '@vibld/ai/style-presets';
+import { LISTED_STYLE_PRESETS, STYLE_PRESETS } from '@vibld/ai/style-presets';
 import { catalogue, withPalettes } from '../app/catalogue.ts';
 
 /**
@@ -17,14 +17,15 @@ import { catalogue, withPalettes } from '../app/catalogue.ts';
  */
 
 describe('what the catalogue lists', () => {
-  it('lists every direction the builder can actually use', () => {
+  it('lists every direction the builder offers', () => {
     // Not a curated subset. A visitor deciding whether the product suits
     // them is choosing from this list, so a shorter one here is a smaller
-    // product than the one that ships.
-    assert.equal(catalogue().length, STYLE_PRESETS.length);
+    // product than the one that ships. Retired presets (D255) are not
+    // offered, so they are not listed.
+    assert.equal(catalogue().length, LISTED_STYLE_PRESETS.length);
     assert.deepEqual(
       catalogue().map((entry) => entry.id),
-      STYLE_PRESETS.map((preset) => preset.id),
+      LISTED_STYLE_PRESETS.map((preset) => preset.id),
     );
   });
 

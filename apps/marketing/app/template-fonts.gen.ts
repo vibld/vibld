@@ -90,6 +90,18 @@ export const TEMPLATE_FONTS: Record<string, TemplateFont> = {
     ],
     "licence": "/fonts/templates/alegreya-sans/LICENSE.txt"
   },
+  "Alfa Slab One": {
+    "slug": "alfa-slab-one",
+    "category": "display",
+    "source": "@fontsource/alfa-slab-one 5.3.0",
+    "files": [
+      {
+        "file": "/fonts/templates/alfa-slab-one/alfa-slab-one-latin-400-normal.woff2",
+        "weight": "400"
+      }
+    ],
+    "licence": "/fonts/templates/alfa-slab-one/LICENSE.txt"
+  },
   "Ancizar Sans": {
     "slug": "ancizar-sans",
     "category": "sans-serif",
@@ -226,6 +238,18 @@ export const TEMPLATE_FONTS: Record<string, TemplateFont> = {
     ],
     "licence": "/fonts/templates/assistant/LICENSE.txt"
   },
+  "Asta Sans": {
+    "slug": "asta-sans",
+    "category": "sans-serif",
+    "source": "@fontsource-variable/asta-sans 5.3.0",
+    "files": [
+      {
+        "file": "/fonts/templates/asta-sans/asta-sans-latin-wght-normal.woff2",
+        "weight": "300 800"
+      }
+    ],
+    "licence": "/fonts/templates/asta-sans/LICENSE.txt"
+  },
   "Atkinson Hyperlegible": {
     "slug": "atkinson-hyperlegible",
     "category": "sans-serif",
@@ -281,6 +305,18 @@ export const TEMPLATE_FONTS: Record<string, TemplateFont> = {
       }
     ],
     "licence": "/fonts/templates/b612-mono/LICENSE.txt"
+  },
+  "BBH Bartle": {
+    "slug": "bbh-bartle",
+    "category": "sans-serif",
+    "source": "@fontsource/bbh-bartle 5.3.0",
+    "files": [
+      {
+        "file": "/fonts/templates/bbh-bartle/bbh-bartle-latin-400-normal.woff2",
+        "weight": "400"
+      }
+    ],
+    "licence": "/fonts/templates/bbh-bartle/LICENSE.txt"
   },
   "Bagel Fat One": {
     "slug": "bagel-fat-one",
@@ -438,6 +474,18 @@ export const TEMPLATE_FONTS: Record<string, TemplateFont> = {
     ],
     "licence": "/fonts/templates/belanosima/LICENSE.txt"
   },
+  "Big Shoulders Display": {
+    "slug": "big-shoulders-display",
+    "category": "display",
+    "source": "@fontsource-variable/big-shoulders-display 5.3.0",
+    "files": [
+      {
+        "file": "/fonts/templates/big-shoulders-display/big-shoulders-display-latin-wght-normal.woff2",
+        "weight": "100 900"
+      }
+    ],
+    "licence": "/fonts/templates/big-shoulders-display/LICENSE.txt"
+  },
   "Bodoni Moda": {
     "slug": "bodoni-moda",
     "category": "serif",
@@ -486,6 +534,18 @@ export const TEMPLATE_FONTS: Record<string, TemplateFont> = {
     ],
     "licence": "/fonts/templates/brygada-1918/LICENSE.txt"
   },
+  "Bungee": {
+    "slug": "bungee",
+    "category": "display",
+    "source": "@fontsource/bungee 5.3.0",
+    "files": [
+      {
+        "file": "/fonts/templates/bungee/bungee-latin-400-normal.woff2",
+        "weight": "400"
+      }
+    ],
+    "licence": "/fonts/templates/bungee/LICENSE.txt"
+  },
   "Cabin": {
     "slug": "cabin",
     "category": "sans-serif",
@@ -497,6 +557,18 @@ export const TEMPLATE_FONTS: Record<string, TemplateFont> = {
       }
     ],
     "licence": "/fonts/templates/cabin/LICENSE.txt"
+  },
+  "Caprasimo": {
+    "slug": "caprasimo",
+    "category": "display",
+    "source": "@fontsource/caprasimo 5.3.0",
+    "files": [
+      {
+        "file": "/fonts/templates/caprasimo/caprasimo-latin-400-normal.woff2",
+        "weight": "400"
+      }
+    ],
+    "licence": "/fonts/templates/caprasimo/LICENSE.txt"
   },
   "Castoro": {
     "slug": "castoro",
@@ -585,6 +657,18 @@ export const TEMPLATE_FONTS: Record<string, TemplateFont> = {
       }
     ],
     "licence": "/fonts/templates/chivo-mono/LICENSE.txt"
+  },
+  "Cinzel": {
+    "slug": "cinzel",
+    "category": "serif",
+    "source": "@fontsource-variable/cinzel 5.3.0",
+    "files": [
+      {
+        "file": "/fonts/templates/cinzel/cinzel-latin-wght-normal.woff2",
+        "weight": "400 900"
+      }
+    ],
+    "licence": "/fonts/templates/cinzel/LICENSE.txt"
   },
   "Comme": {
     "slug": "comme",
@@ -974,6 +1058,18 @@ export const TEMPLATE_FONTS: Record<string, TemplateFont> = {
     ],
     "licence": "/fonts/templates/fredoka/LICENSE.txt"
   },
+  "Funnel Display": {
+    "slug": "funnel-display",
+    "category": "display",
+    "source": "@fontsource-variable/funnel-display 5.3.0",
+    "files": [
+      {
+        "file": "/fonts/templates/funnel-display/funnel-display-latin-wght-normal.woff2",
+        "weight": "300 800"
+      }
+    ],
+    "licence": "/fonts/templates/funnel-display/LICENSE.txt"
+  },
   "Funnel Sans": {
     "slug": "funnel-sans",
     "category": "sans-serif",
@@ -1106,6 +1202,18 @@ export const TEMPLATE_FONTS: Record<string, TemplateFont> = {
     ],
     "licence": "/fonts/templates/glory/LICENSE.txt"
   },
+  "Gluten": {
+    "slug": "gluten",
+    "category": "display",
+    "source": "@fontsource-variable/gluten 5.3.0",
+    "files": [
+      {
+        "file": "/fonts/templates/gluten/gluten-latin-wght-normal.woff2",
+        "weight": "100 900"
+      }
+    ],
+    "licence": "/fonts/templates/gluten/LICENSE.txt"
+  },
   "Golos Text": {
     "slug": "golos-text",
     "category": "sans-serif",
@@ -1169,6 +1277,18 @@ export const TEMPLATE_FONTS: Record<string, TemplateFont> = {
       }
     ],
     "licence": "/fonts/templates/gothic-a1/LICENSE.txt"
+  },
+  "Graduate": {
+    "slug": "graduate",
+    "category": "serif",
+    "source": "@fontsource/graduate 5.3.0",
+    "files": [
+      {
+        "file": "/fonts/templates/graduate/graduate-latin-400-normal.woff2",
+        "weight": "400"
+      }
+    ],
+    "licence": "/fonts/templates/graduate/LICENSE.txt"
   },
   "Great Vibes": {
     "slug": "great-vibes",
@@ -1394,6 +1514,18 @@ export const TEMPLATE_FONTS: Record<string, TemplateFont> = {
     ],
     "licence": "/fonts/templates/inter-tight/LICENSE.txt"
   },
+  "Italiana": {
+    "slug": "italiana",
+    "category": "sans-serif",
+    "source": "@fontsource/italiana 5.3.0",
+    "files": [
+      {
+        "file": "/fonts/templates/italiana/italiana-latin-400-normal.woff2",
+        "weight": "400"
+      }
+    ],
+    "licence": "/fonts/templates/italiana/LICENSE.txt"
+  },
   "JetBrains Mono": {
     "slug": "jetbrains-mono",
     "category": "monospace",
@@ -1405,6 +1537,18 @@ export const TEMPLATE_FONTS: Record<string, TemplateFont> = {
       }
     ],
     "licence": "/fonts/templates/jetbrains-mono/LICENSE.txt"
+  },
+  "Jomhuria": {
+    "slug": "jomhuria",
+    "category": "display",
+    "source": "@fontsource/jomhuria 5.3.0",
+    "files": [
+      {
+        "file": "/fonts/templates/jomhuria/jomhuria-latin-400-normal.woff2",
+        "weight": "400"
+      }
+    ],
+    "licence": "/fonts/templates/jomhuria/LICENSE.txt"
   },
   "Josefin Sans": {
     "slug": "josefin-sans",
@@ -1473,6 +1617,34 @@ export const TEMPLATE_FONTS: Record<string, TemplateFont> = {
       }
     ],
     "licence": "/fonts/templates/karla/LICENSE.txt"
+  },
+  "KoHo": {
+    "slug": "koho",
+    "category": "sans-serif",
+    "source": "@fontsource/koho 5.3.0",
+    "files": [
+      {
+        "file": "/fonts/templates/koho/koho-latin-400-normal.woff2",
+        "weight": "400"
+      },
+      {
+        "file": "/fonts/templates/koho/koho-latin-700-normal.woff2",
+        "weight": "700"
+      }
+    ],
+    "licence": "/fonts/templates/koho/LICENSE.txt"
+  },
+  "Krona One": {
+    "slug": "krona-one",
+    "category": "sans-serif",
+    "source": "@fontsource/krona-one 5.3.0",
+    "files": [
+      {
+        "file": "/fonts/templates/krona-one/krona-one-latin-400-normal.woff2",
+        "weight": "400"
+      }
+    ],
+    "licence": "/fonts/templates/krona-one/LICENSE.txt"
   },
   "Kumbh Sans": {
     "slug": "kumbh-sans",
@@ -1666,6 +1838,18 @@ export const TEMPLATE_FONTS: Record<string, TemplateFont> = {
     ],
     "licence": "/fonts/templates/libre-franklin/LICENSE.txt"
   },
+  "Lilita One": {
+    "slug": "lilita-one",
+    "category": "display",
+    "source": "@fontsource/lilita-one 5.3.0",
+    "files": [
+      {
+        "file": "/fonts/templates/lilita-one/lilita-one-latin-400-normal.woff2",
+        "weight": "400"
+      }
+    ],
+    "licence": "/fonts/templates/lilita-one/LICENSE.txt"
+  },
   "Literata": {
     "slug": "literata",
     "category": "serif",
@@ -1758,6 +1942,18 @@ export const TEMPLATE_FONTS: Record<string, TemplateFont> = {
     ],
     "licence": "/fonts/templates/manrope/LICENSE.txt"
   },
+  "Marcellus": {
+    "slug": "marcellus",
+    "category": "serif",
+    "source": "@fontsource/marcellus 5.3.0",
+    "files": [
+      {
+        "file": "/fonts/templates/marcellus/marcellus-latin-400-normal.woff2",
+        "weight": "400"
+      }
+    ],
+    "licence": "/fonts/templates/marcellus/LICENSE.txt"
+  },
   "Martian Mono": {
     "slug": "martian-mono",
     "category": "monospace",
@@ -1805,6 +2001,18 @@ export const TEMPLATE_FONTS: Record<string, TemplateFont> = {
       }
     ],
     "licence": "/fonts/templates/merriweather-sans/LICENSE.txt"
+  },
+  "Michroma": {
+    "slug": "michroma",
+    "category": "sans-serif",
+    "source": "@fontsource/michroma 5.3.0",
+    "files": [
+      {
+        "file": "/fonts/templates/michroma/michroma-latin-400-normal.woff2",
+        "weight": "400"
+      }
+    ],
+    "licence": "/fonts/templates/michroma/LICENSE.txt"
   },
   "Miranda Sans": {
     "slug": "miranda-sans",
@@ -1909,6 +2117,22 @@ export const TEMPLATE_FONTS: Record<string, TemplateFont> = {
       }
     ],
     "licence": "/fonts/templates/mulish/LICENSE.txt"
+  },
+  "Nanum Gothic": {
+    "slug": "nanum-gothic",
+    "category": "sans-serif",
+    "source": "@fontsource/nanum-gothic 5.3.0",
+    "files": [
+      {
+        "file": "/fonts/templates/nanum-gothic/nanum-gothic-latin-400-normal.woff2",
+        "weight": "400"
+      },
+      {
+        "file": "/fonts/templates/nanum-gothic/nanum-gothic-latin-700-normal.woff2",
+        "weight": "700"
+      }
+    ],
+    "licence": "/fonts/templates/nanum-gothic/LICENSE.txt"
   },
   "National Park": {
     "slug": "national-park",
@@ -2354,6 +2578,18 @@ export const TEMPLATE_FONTS: Record<string, TemplateFont> = {
     ],
     "licence": "/fonts/templates/raleway/LICENSE.txt"
   },
+  "Rammetto One": {
+    "slug": "rammetto-one",
+    "category": "display",
+    "source": "@fontsource/rammetto-one 5.3.0",
+    "files": [
+      {
+        "file": "/fonts/templates/rammetto-one/rammetto-one-latin-400-normal.woff2",
+        "weight": "400"
+      }
+    ],
+    "licence": "/fonts/templates/rammetto-one/LICENSE.txt"
+  },
   "Readex Pro": {
     "slug": "readex-pro",
     "category": "sans-serif",
@@ -2486,6 +2722,18 @@ export const TEMPLATE_FONTS: Record<string, TemplateFont> = {
     ],
     "licence": "/fonts/templates/roboto-slab/LICENSE.txt"
   },
+  "Rokkitt": {
+    "slug": "rokkitt",
+    "category": "serif",
+    "source": "@fontsource-variable/rokkitt 5.3.0",
+    "files": [
+      {
+        "file": "/fonts/templates/rokkitt/rokkitt-latin-wght-normal.woff2",
+        "weight": "100 900"
+      }
+    ],
+    "licence": "/fonts/templates/rokkitt/LICENSE.txt"
+  },
   "Rosario": {
     "slug": "rosario",
     "category": "sans-serif",
@@ -2534,6 +2782,22 @@ export const TEMPLATE_FONTS: Record<string, TemplateFont> = {
     ],
     "licence": "/fonts/templates/saira/LICENSE.txt"
   },
+  "Saira Condensed": {
+    "slug": "saira-condensed",
+    "category": "sans-serif",
+    "source": "@fontsource/saira-condensed 5.3.0",
+    "files": [
+      {
+        "file": "/fonts/templates/saira-condensed/saira-condensed-latin-400-normal.woff2",
+        "weight": "400"
+      },
+      {
+        "file": "/fonts/templates/saira-condensed/saira-condensed-latin-700-normal.woff2",
+        "weight": "700"
+      }
+    ],
+    "licence": "/fonts/templates/saira-condensed/LICENSE.txt"
+  },
   "Satisfy": {
     "slug": "satisfy",
     "category": "handwriting",
@@ -2581,6 +2845,18 @@ export const TEMPLATE_FONTS: Record<string, TemplateFont> = {
       }
     ],
     "licence": "/fonts/templates/share-tech-mono/LICENSE.txt"
+  },
+  "Shrikhand": {
+    "slug": "shrikhand",
+    "category": "display",
+    "source": "@fontsource/shrikhand 5.3.0",
+    "files": [
+      {
+        "file": "/fonts/templates/shrikhand/shrikhand-latin-400-normal.woff2",
+        "weight": "400"
+      }
+    ],
+    "licence": "/fonts/templates/shrikhand/LICENSE.txt"
   },
   "Signika": {
     "slug": "signika",
@@ -2730,6 +3006,18 @@ export const TEMPLATE_FONTS: Record<string, TemplateFont> = {
     ],
     "licence": "/fonts/templates/special-gothic/LICENSE.txt"
   },
+  "Special Gothic Condensed One": {
+    "slug": "special-gothic-condensed-one",
+    "category": "sans-serif",
+    "source": "@fontsource/special-gothic-condensed-one 5.3.0",
+    "files": [
+      {
+        "file": "/fonts/templates/special-gothic-condensed-one/special-gothic-condensed-one-latin-400-normal.woff2",
+        "weight": "400"
+      }
+    ],
+    "licence": "/fonts/templates/special-gothic-condensed-one/LICENSE.txt"
+  },
   "Spectral": {
     "slug": "spectral",
     "category": "serif",
@@ -2770,6 +3058,22 @@ export const TEMPLATE_FONTS: Record<string, TemplateFont> = {
     ],
     "licence": "/fonts/templates/spline-sans-mono/LICENSE.txt"
   },
+  "Syncopate": {
+    "slug": "syncopate",
+    "category": "sans-serif",
+    "source": "@fontsource/syncopate 5.3.0",
+    "files": [
+      {
+        "file": "/fonts/templates/syncopate/syncopate-latin-400-normal.woff2",
+        "weight": "400"
+      },
+      {
+        "file": "/fonts/templates/syncopate/syncopate-latin-700-normal.woff2",
+        "weight": "700"
+      }
+    ],
+    "licence": "/fonts/templates/syncopate/LICENSE.txt"
+  },
   "Syne": {
     "slug": "syne",
     "category": "sans-serif",
@@ -2805,6 +3109,30 @@ export const TEMPLATE_FONTS: Record<string, TemplateFont> = {
       }
     ],
     "licence": "/fonts/templates/teachers/LICENSE.txt"
+  },
+  "Teko": {
+    "slug": "teko",
+    "category": "sans-serif",
+    "source": "@fontsource-variable/teko 5.3.0",
+    "files": [
+      {
+        "file": "/fonts/templates/teko/teko-latin-wght-normal.woff2",
+        "weight": "300 700"
+      }
+    ],
+    "licence": "/fonts/templates/teko/LICENSE.txt"
+  },
+  "Tenor Sans": {
+    "slug": "tenor-sans",
+    "category": "sans-serif",
+    "source": "@fontsource/tenor-sans 5.3.0",
+    "files": [
+      {
+        "file": "/fonts/templates/tenor-sans/tenor-sans-latin-400-normal.woff2",
+        "weight": "400"
+      }
+    ],
+    "licence": "/fonts/templates/tenor-sans/LICENSE.txt"
   },
   "TikTok Sans": {
     "slug": "tiktok-sans",
@@ -2910,6 +3238,30 @@ export const TEMPLATE_FONTS: Record<string, TemplateFont> = {
     ],
     "licence": "/fonts/templates/urbanist/LICENSE.txt"
   },
+  "Varela Round": {
+    "slug": "varela-round",
+    "category": "sans-serif",
+    "source": "@fontsource/varela-round 5.3.0",
+    "files": [
+      {
+        "file": "/fonts/templates/varela-round/varela-round-latin-400-normal.woff2",
+        "weight": "400"
+      }
+    ],
+    "licence": "/fonts/templates/varela-round/LICENSE.txt"
+  },
+  "Varta": {
+    "slug": "varta",
+    "category": "sans-serif",
+    "source": "@fontsource-variable/varta 5.3.0",
+    "files": [
+      {
+        "file": "/fonts/templates/varta/varta-latin-wght-normal.woff2",
+        "weight": "300 700"
+      }
+    ],
+    "licence": "/fonts/templates/varta/LICENSE.txt"
+  },
   "Winky Sans": {
     "slug": "winky-sans",
     "category": "sans-serif",
@@ -2957,6 +3309,30 @@ export const TEMPLATE_FONTS: Record<string, TemplateFont> = {
       }
     ],
     "licence": "/fonts/templates/work-sans/LICENSE.txt"
+  },
+  "Yeseva One": {
+    "slug": "yeseva-one",
+    "category": "display",
+    "source": "@fontsource/yeseva-one 5.3.0",
+    "files": [
+      {
+        "file": "/fonts/templates/yeseva-one/yeseva-one-latin-400-normal.woff2",
+        "weight": "400"
+      }
+    ],
+    "licence": "/fonts/templates/yeseva-one/LICENSE.txt"
+  },
+  "Young Serif": {
+    "slug": "young-serif",
+    "category": "serif",
+    "source": "@fontsource/young-serif 5.3.0",
+    "files": [
+      {
+        "file": "/fonts/templates/young-serif/young-serif-latin-400-normal.woff2",
+        "weight": "400"
+      }
+    ],
+    "licence": "/fonts/templates/young-serif/LICENSE.txt"
   },
   "Ysabeau Office": {
     "slug": "ysabeau-office",

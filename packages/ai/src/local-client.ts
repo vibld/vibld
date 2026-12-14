@@ -1,3 +1,4 @@
+import { ImageInputUnsupportedError } from './client.ts';
 import type { PlanClient, PlanCompletion, PlanRequest } from './client.ts';
 import {
   mapFinishReason,
@@ -171,6 +172,9 @@ export function createLocalPlanClient(
   return {
     id: 'local',
     async createPlan(request: PlanRequest): Promise<PlanCompletion> {
+      if (request.images?.length) {
+        throw new ImageInputUnsupportedError('A local model');
+      }
       const systemSent = `${request.system}\n\n${outputFor(request).instruction}`;
       const userText = (request.cachePrefix ?? '') + request.prompt;
       const promptCharacters = systemSent.length + userText.length;

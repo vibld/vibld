@@ -33,7 +33,8 @@ export type Tier = 'build' | 'ship';
  * naming a price at all. `scripts/configure-accounts.mjs` (apply) keeps the
  * live Vibld Stripe account's five prices at `PRICE_USD_CENTS` below, which
  * matches docs/decisions.md L36/L38 (amended by D155, D156):
- * Build $19/mo or $190/yr, Ship $49/mo or $490/yr, Top-up $10 one-time.
+ * Build $19/mo or $190/yr, Ship $49/mo or $490/yr, Top-up $10 one-time,
+ * and the Event pass $49 one-time (D297, D298).
  */
 export const PRICE_LOOKUP_KEYS = {
   buildMonthly: 'vibld_build_monthly',
@@ -41,6 +42,7 @@ export const PRICE_LOOKUP_KEYS = {
   shipMonthly: 'vibld_ship_monthly',
   shipAnnual: 'vibld_ship_annual',
   topup: 'vibld_topup',
+  eventPass: 'vibld_event_pass',
 } as const;
 
 /**
@@ -61,6 +63,7 @@ export const PRICE_USD_CENTS = {
   shipMonthly: 4900,
   shipAnnual: 49000,
   topup: 1000,
+  eventPass: 4900,
 } as const satisfies Record<keyof typeof PRICE_LOOKUP_KEYS, number>;
 
 /**
@@ -153,11 +156,14 @@ export type PurchaseOption =
       tier: 'build' | 'ship';
       interval: 'monthly' | 'annual';
     }
-  | { kind: 'topup' };
+  | { kind: 'topup' }
+  /** An Event pass for one of the buyer's projects (D297). */
+  | { kind: 'event-pass'; projectId: string };
 
 /** The lookup_key for a chosen purchase -- the one place this mapping lives. */
 export function lookupKeyFor(option: PurchaseOption): string {
   if (option.kind === 'topup') return PRICE_LOOKUP_KEYS.topup;
+  if (option.kind === 'event-pass') return PRICE_LOOKUP_KEYS.eventPass;
   const key =
     `${option.tier}${option.interval === 'annual' ? 'Annual' : 'Monthly'}` as
       'buildMonthly' | 'buildAnnual' | 'shipMonthly' | 'shipAnnual';

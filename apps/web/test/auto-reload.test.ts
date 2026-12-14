@@ -816,6 +816,8 @@ function intentEvent(
         customer: CUSTOMER,
         amount_received: type === 'payment_intent.succeeded' ? 1000 : 0,
         latest_charge: 'ch_auto',
+        // Fixed, so a charge counts in MONTH whatever today is.
+        created: Math.floor(NOW / 1000),
         metadata,
         last_payment_error:
           type === 'payment_intent.payment_failed'

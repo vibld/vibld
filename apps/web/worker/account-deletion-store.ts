@@ -520,6 +520,12 @@ export class AccountDeletionStore {
       `DELETE FROM generation_projects WHERE id = ?1 OR id IN (${owned})`,
       `DELETE FROM site_publishes
         WHERE project_id = ?1 OR project_id IN (${owned})`,
+      `DELETE FROM project_keys
+        WHERE project_id = ?1 OR project_id IN (${owned})`,
+      `DELETE FROM form_submissions
+        WHERE project_id = ?1 OR project_id IN (${owned})`,
+      `DELETE FROM payment_items
+        WHERE project_id = ?1 OR project_id IN (${owned})`,
       `DELETE FROM project_media WHERE user_id = ?1`,
       `DELETE FROM projects WHERE user_id = ?1`,
     ]) {
@@ -528,7 +534,7 @@ export class AccountDeletionStore {
   }
 
   /** Statements `deleteProjectRows` makes, for the nightly allowance. */
-  static readonly PROJECT_ROW_QUERIES = 6;
+  static readonly PROJECT_ROW_QUERIES = 8;
 
   /**
    * Everything else keyed to the person that is not kept: the GitHub
@@ -576,12 +582,15 @@ export class AccountDeletionStore {
       // disconnects each one from Cloudflare first, and comes here only
       // once every one is gone there (`PURGE_STEPS` in account-deletion.ts).
       `DELETE FROM custom_domains WHERE user_id = ?1`,
+      // Which Stripe account the owner took visitor payments on (D282).
+      // The account itself is theirs (D287) and stays theirs in Stripe.
+      `DELETE FROM payment_accounts WHERE user_id = ?1`,
     ]) {
       await this.#db.prepare(sql).bind(userId).run();
     }
   }
 
-  static readonly ACCOUNT_ROW_QUERIES = 17;
+  static readonly ACCOUNT_ROW_QUERIES = 18;
 
   /**
    * The Cloudflare id of one of the account's own domains (D189), or null
@@ -686,7 +695,7 @@ export class AccountDeletionStore {
   }
 
   /** One per kept billing table; `account-deletion.test.ts` holds the two equal. */
-  static readonly BILLING_ROW_QUERIES = 10;
+  static readonly BILLING_ROW_QUERIES = 11;
 
   /**
    * The rest of what is kept: credit grants (including referral payouts,
@@ -849,4 +858,7 @@ export const KEPT_BILLING_TABLES = [
   // Every automatic top-up charge started (D166): money, kept like the
   // payment it became.
   'billing_auto_reload_attempts',
+  // Event passes (D297): bought with money, kept like the top-up row that
+  // carries their credit.
+  'project_passes',
 ] as const;

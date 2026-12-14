@@ -17,6 +17,7 @@ import type {
 } from '@vibld/ai/style-gallery';
 
 import type { StyleColorEdits } from '@vibld/ai/style-gallery';
+import { STYLE_SEED_IDS, suggestStyleSeed } from '@vibld/ai/style-seeds';
 
 import { loadStyleCards } from '../generation/style-gallery-client.ts';
 import { StyleColorEditor } from './StyleColorEditor.tsx';
@@ -31,6 +32,9 @@ export const PAGE = 24;
  * palette and the display and body faces. Choosing one is a project
  * setting, like the style preset it replaces.
  *
+ * The six starting styles (D250) come first, in their own row, with the
+ * one the description best fits marked "Suggested".
+ *
  * The cards load when the panel first opens, not with the builder.
  */
 export function StyleGalleryPicker({
@@ -40,6 +44,7 @@ export function StyleGalleryPicker({
   disabled,
   colors = null,
   onColorsChange,
+  prompt = '',
   loader = loadStyleCards,
 }: {
   /** The panel is open. */
@@ -51,6 +56,8 @@ export function StyleGalleryPicker({
   /** The chosen style's color edits (D147), offered where they are held. */
   colors?: StyleColorEdits | null;
   onColorsChange?: (edits: StyleColorEdits | null) => void;
+  /** The description so far, which picks the suggested starting style. */
+  prompt?: string;
   /** For tests. */
   loader?: typeof loadStyleCards;
 }) {
@@ -66,6 +73,7 @@ export function StyleGalleryPicker({
     category: useId(),
     group: useId(),
     query: useId(),
+    seeds: useId(),
   };
 
   useEffect(() => {
@@ -81,15 +89,23 @@ export function StyleGalleryPicker({
     };
   }, [active, cards, failure, loader]);
 
+  // The starting styles have their own row above, so the grid leaves them
+  // out rather than show each twice. A hidden style (D253) is offered to
+  // nobody new.
   const matches = useMemo(
     () =>
-      cards ? filterStyleCards(cards, { theme, category, group, query }) : [],
+      cards
+        ? filterStyleCards(cards, { theme, category, group, query }).filter(
+            (card) => !card.hidden && !STYLE_SEED_IDS.includes(card.id),
+          )
+        : [],
     [cards, theme, category, group, query],
   );
   // A narrower search starts from the top again.
   useEffect(() => setShown(PAGE), [theme, category, group, query]);
   // A style a later import removed reads as none (migration 0045): once the
-  // gallery has loaded, a saved id it does not have is cleared.
+  // gallery has loaded, a saved id it does not have is cleared. A hidden
+  // style still has its card, so a project that chose it keeps it (D253).
   useEffect(() => {
     if (cards && value && !cards.some((card) => card.id === value)) {
       onChange(null);
@@ -124,6 +140,50 @@ export function StyleGalleryPicker({
   }
 
   const chosen = value ? cards.find((card) => card.id === value) : null;
+  const seeds = STYLE_SEED_IDS.flatMap((id) => {
+    const card = cards.find((c) => c.id === id);
+    return card ? [card] : [];
+  });
+  const suggested = suggestStyleSeed(prompt)?.id ?? null;
+
+  function cardButton(card: StyleCard, tag?: string) {
+    const on = card.id === value;
+    return (
+      <button
+        type="button"
+        className={`gallery__card${on ? ' gallery__card--on' : ''}`}
+        aria-pressed={on}
+        disabled={disabled}
+        // Choosing the chosen card again clears it, as a style chip does.
+        onClick={() => onChange(on ? null : card.id)}
+      >
+        <span className="gallery__swatches" aria-hidden="true">
+          {card.palette.map((swatch) => (
+            <span
+              key={`${swatch.role}${swatch.hex}`}
+              className={`gallery__swatch${
+                isDecorativeRole(swatch.role)
+                  ? ' gallery__swatch--decorative'
+                  : ''
+              }`}
+              style={{ background: swatch.hex }}
+              title={`${swatch.role} ${swatch.hex}`}
+            />
+          ))}
+        </span>
+        <span className="gallery__name">
+          {card.name}
+          {tag ? <span className="gallery__tag">{tag}</span> : null}
+        </span>
+        <span className="gallery__kind">{card.kind}</span>
+        <span className="gallery__fonts">
+          {card.fonts.display === card.fonts.body
+            ? card.fonts.display
+            : `${card.fonts.display} / ${card.fonts.body}`}
+        </span>
+      </button>
+    );
+  }
 
   return (
     <div className="gallery">
@@ -147,6 +207,23 @@ export function StyleGalleryPicker({
           onChange={onColorsChange}
           disabled={disabled}
         />
+      ) : null}
+      {seeds.length > 0 ? (
+        <section aria-labelledby={ids.seeds}>
+          <h3 className="option-panel__label" id={ids.seeds}>
+            Starting styles
+          </h3>
+          <ul className="gallery__grid gallery__grid--seeds">
+            {seeds.map((card) => (
+              <li key={card.id}>
+                {cardButton(
+                  card,
+                  card.id === suggested ? 'Suggested' : undefined,
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
       ) : null}
       <div className="gallery__filters">
         <div>
@@ -231,44 +308,9 @@ export function StyleGalleryPicker({
             : `${matches.length} styles match.`}
       </p>
       <ul className="gallery__grid" aria-label="Styles">
-        {matches.slice(0, shown).map((card) => {
-          const on = card.id === value;
-          return (
-            <li key={card.id}>
-              <button
-                type="button"
-                className={`gallery__card${on ? ' gallery__card--on' : ''}`}
-                aria-pressed={on}
-                disabled={disabled}
-                // Choosing the chosen card again clears it, as a style chip
-                // does.
-                onClick={() => onChange(on ? null : card.id)}
-              >
-                <span className="gallery__swatches" aria-hidden="true">
-                  {card.palette.map((swatch) => (
-                    <span
-                      key={`${swatch.role}${swatch.hex}`}
-                      className={`gallery__swatch${
-                        isDecorativeRole(swatch.role)
-                          ? ' gallery__swatch--decorative'
-                          : ''
-                      }`}
-                      style={{ background: swatch.hex }}
-                      title={`${swatch.role} ${swatch.hex}`}
-                    />
-                  ))}
-                </span>
-                <span className="gallery__name">{card.name}</span>
-                <span className="gallery__kind">{card.kind}</span>
-                <span className="gallery__fonts">
-                  {card.fonts.display === card.fonts.body
-                    ? card.fonts.display
-                    : `${card.fonts.display} / ${card.fonts.body}`}
-                </span>
-              </button>
-            </li>
-          );
-        })}
+        {matches.slice(0, shown).map((card) => (
+          <li key={card.id}>{cardButton(card)}</li>
+        ))}
       </ul>
       {matches.length > shown ? (
         <button

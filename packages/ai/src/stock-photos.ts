@@ -20,6 +20,9 @@ import { FORM_WORDS, STOP_WORDS } from './catalog-inspiration.ts';
 /** How many photos a build is offered. */
 export const STOCK_PHOTO_LIMIT = 8;
 
+/** How many results a search asks for, so a few can be passed over. */
+export const STOCK_SEARCH_PAGE = STOCK_PHOTO_LIMIT * 2;
+
 /** The width each photo is asked for at, in pixels. */
 export const STOCK_PHOTO_WIDTH = 1600;
 
@@ -149,6 +152,24 @@ export function stockPhotoQuery(prompt: string): string | null {
 }
 
 type Fetcher = (input: string, init?: RequestInit) => Promise<Response>;
+
+/** Words that put a person in a photo. */
+const PERSON =
+  /\b(?:man|men|woman|women|person|people|guy|girl|boy|team|group|colleagues?|coworkers?|businessm[ae]n|businesswom[ae]n|professionals?)\b/i;
+
+/** Words that put that person at work in an office. */
+const DESK_SCENE =
+  /\b(?:laptops?|computers?|desks?|office|meeting|handshake|shaking hands|whiteboard|conference|workspace|coworking)\b/i;
+
+/**
+ * Whether a photo is the generic people-at-a-desk shot (D254): its alt text
+ * names a person and an office scene, and the query asked for neither. A
+ * request about an office or a coworking space still gets office photos.
+ */
+export function isDeskScene(photo: StockPhoto, query: string): boolean {
+  if (DESK_SCENE.test(query) || PERSON.test(query)) return false;
+  return PERSON.test(photo.alt) && DESK_SCENE.test(photo.alt);
+}
 
 /** Why one service gave no photos, for the log. */
 export interface StockMiss {
@@ -289,6 +310,7 @@ async function ask(
   url: string,
   headers: Record<string, string>,
   read: (body: unknown) => StockPhoto[],
+  query: string,
 ): Promise<StockPhoto[] | StockMiss> {
   try {
     const response = await fetcher(url, {
@@ -299,7 +321,9 @@ async function ask(
       // Unsplash answers a spent hourly allowance with 403, Pexels with 429.
       return { source, reason: `HTTP ${response.status}` };
     }
-    const photos = read(await response.json()).slice(0, STOCK_PHOTO_LIMIT);
+    const photos = read(await response.json())
+      .filter((photo) => !isDeskScene(photo, query))
+      .slice(0, STOCK_PHOTO_LIMIT);
     return photos.length > 0 ? photos : { source, reason: 'no results' };
   } catch (error) {
     return {
@@ -325,9 +349,10 @@ export async function searchStockPhotos(
     const found = await ask(
       'unsplash',
       fetcher,
-      `https://api.unsplash.com/search/photos?query=${q}&per_page=${STOCK_PHOTO_LIMIT}&content_filter=high`,
+      `https://api.unsplash.com/search/photos?query=${q}&per_page=${STOCK_SEARCH_PAGE}&content_filter=high`,
       { Authorization: `Client-ID ${unsplash}`, 'Accept-Version': 'v1' },
       unsplashPhotos,
+      query,
     );
     if (Array.isArray(found)) return { photos: found, misses };
     misses.push(found);
@@ -337,9 +362,10 @@ export async function searchStockPhotos(
     const found = await ask(
       'pexels',
       fetcher,
-      `https://api.pexels.com/v1/search?query=${q}&per_page=${STOCK_PHOTO_LIMIT}`,
+      `https://api.pexels.com/v1/search?query=${q}&per_page=${STOCK_SEARCH_PAGE}`,
       { Authorization: pexels },
       pexelsPhotos,
+      query,
     );
     if (Array.isArray(found)) return { photos: found, misses };
     misses.push(found);

@@ -6,10 +6,18 @@ import {
   useSyncExternalStore,
 } from 'react';
 import type { ProjectSnapshot } from '@vibld/core';
-import type { ProjectSummary } from '../projects/projects-client.ts';
+import type {
+  ProjectSite,
+  ProjectSummary,
+} from '../projects/projects-client.ts';
 import { connectFlow, shipShouldOpen } from '../github/connect-flow.ts';
 import { ExportButton } from './ExportButton.tsx';
 import { PublishButton } from './PublishButton.tsx';
+import { SiteAccess } from './SiteAccess.tsx';
+import { EventPassOffer, EventPassStatus } from './EventPassOffer.tsx';
+import { SiteAffiliate } from './SiteAffiliate.tsx';
+import { SiteBadge } from './SiteBadge.tsx';
+import { SiteMove } from './SiteMove.tsx';
 import { SiteSeo } from './SiteSeo.tsx';
 import { GitHubPushButton } from './GitHubPushButton.tsx';
 import { ProjectRepository } from './GitHubPanel.tsx';
@@ -53,6 +61,24 @@ export function ShipMenu({
 }) {
   const [open, setOpen] = useState(false);
   const panelId = useId();
+  // An address moved onto this project (D238), until the project is read
+  // again. Kept against the project it was moved onto, so it is never
+  // shown against another.
+  const [moved, setMoved] = useState<{
+    projectId: string;
+    site: ProjectSite;
+  } | null>(null);
+  const movedHere = moved && moved.projectId === project?.id ? moved : null;
+  const site = movedHere ? movedHere.site : (project?.site ?? null);
+  // The address a publish from this menu put the site at, until the
+  // project is read again: the first publish of a private site is what
+  // makes its private link (D295).
+  const [published, setPublished] = useState<{
+    projectId: string;
+    url: string;
+  } | null>(null);
+  const publishedUrl =
+    published && published.projectId === project?.id ? published.url : null;
   const container = useRef<HTMLDivElement | null>(null);
   const button = useRef<HTMLButtonElement | null>(null);
 
@@ -134,17 +160,53 @@ export function ShipMenu({
                * shown against another.
                */}
               <PublishButton
-                key={project?.id ?? 'local'}
+                key={`${project?.id ?? 'local'}:${movedHere?.site.slug ?? ''}`}
                 snapshot={snapshot}
                 projectId={project?.id ?? null}
-                site={project?.site ?? null}
+                site={site}
+                onPublished={(url) =>
+                  project && setPublished({ projectId: project.id, url })
+                }
               />
               {project ? (
-                <SiteSeo
-                  key={project.id}
-                  projectId={project.id}
-                  seo={project.seo}
-                />
+                <>
+                  {project.eventPass ? (
+                    <>
+                      <EventPassStatus endsAt={project.eventPass.endsAt} />
+                      {/* Renewal, whatever the domain's state (D297). */}
+                      <EventPassOffer projectId={project.id} renew />
+                    </>
+                  ) : null}
+                  <SiteAccess
+                    key={`access-${project.id}`}
+                    projectId={project.id}
+                    access={project.access}
+                    siteUrl={site?.url ?? publishedUrl}
+                  />
+                  <SiteBadge
+                    key={`badge-${project.id}`}
+                    projectId={project.id}
+                    badge={project.badge}
+                  />
+                  <SiteAffiliate
+                    key={`affiliate-${project.id}`}
+                    projectId={project.id}
+                    affiliate={project.affiliate}
+                  />
+                  <SiteSeo
+                    key={project.id}
+                    projectId={project.id}
+                    seo={project.seo}
+                  />
+                  <SiteMove
+                    key={`move-${project.id}`}
+                    projectId={project.id}
+                    slug={site?.slug ?? null}
+                    onMoved={(next) =>
+                      setMoved({ projectId: project.id, site: next })
+                    }
+                  />
+                </>
               ) : null}
             </section>
             <section

@@ -27,10 +27,13 @@ export type {
   MediaManifestEntry,
   ModelProviderOptions,
 } from './plan-provider.ts';
+export { ImageInputUnsupportedError, PLAN_IMAGE_TYPES } from './client.ts';
 export type {
   PlanClient,
   PlanCompletion,
   PlanEffort,
+  PlanImage,
+  PlanImageType,
   PlanProgress,
   PlanRefusal,
   PlanRequest,
@@ -52,6 +55,7 @@ export {
   OUTLINE_MAX_TOKENS,
   CLAUDE_OUTLINE_MAX_TOKENS,
   outlineMaxTokensFor,
+  outlineRetryMaxTokensFor,
   OUTLINE_RETRY_MAX_TOKENS,
   SIZE_ESTIMATE_TOKENS,
   applyBoundedPatch,
@@ -149,6 +153,13 @@ export type {
   DesignReport,
   FindingSeverity,
 } from './design-checks.ts';
+export { dependentsOf, importGraph } from './dependents.ts';
+export type {
+  Dependents,
+  ImportEdge,
+  ImportGraph,
+  UnfollowedReference,
+} from './dependents.ts';
 export { keepingRecordOf, repairPromptFor, withRecordOf } from './repair.ts';
 export type { ParsedGenerationPlan } from './plan-schema.ts';
 export {
@@ -201,6 +212,8 @@ export type {
   MockupRequest,
 } from './mockup-provider.ts';
 export {
+  LISTED_STYLE_PRESETS,
+  RETIRED_STYLE_PRESETS,
   STYLE_PRESETS,
   findStylePreset,
   isStylePresetId,
@@ -271,6 +284,107 @@ export {
   selectScenes,
 } from './scenes.ts';
 export type { SceneExample } from './scenes.ts';
+export {
+  FIGURE_DIR,
+  FIGURE_ENGINE_GLOBALS,
+  FIGURE_ENGINE_PATH,
+  FIGURE_ENGINE_URL,
+  FIGURE_EXAMPLE,
+  FIGURE_URL,
+  asksForFigure,
+  figureFiles,
+  figureGuidance,
+  isFigurePath,
+  usesFigureEngine,
+} from './figures.ts';
+export { FIGURE_ENGINE_SOURCE } from './figure-engine.ts';
+export {
+  I18N_IMPORT,
+  I18N_PATH,
+  I18N_SOURCE,
+  asksForLanguages,
+  i18nFiles,
+  importsI18n,
+  isI18nPath,
+  languageGuidance,
+} from './languages.ts';
+export { asksForCollection, collectionGuidance } from './collections.ts';
+export {
+  MARKDOWN_IMPORT,
+  MARKDOWN_PATH,
+  MARKDOWN_SOURCE,
+  importsMarkdown,
+  isMarkdownPath,
+  markdownFileProblem,
+  markdownFiles,
+  withMarkdownFile,
+} from './markdown.ts';
+export {
+  BOOKING_EMBED_IMPORT,
+  BOOKING_EMBED_PATH,
+  BOOKING_EMBED_SOURCE,
+  BOOKING_TOOLS,
+  asksForBooking,
+  bookingEmbedFiles,
+  bookingGuidance,
+  bookingTool,
+  importsBookingEmbed,
+  isBookingEmbedPath,
+} from './booking.ts';
+export type { BookingTool } from './booking.ts';
+export {
+  BUSINESS_SCHEMA,
+  LOCAL_BUSINESS_IMPORT,
+  LOCAL_BUSINESS_PATH,
+  LOCAL_BUSINESS_SOURCE,
+  asksForHealthSite,
+  asksForLocalBusiness,
+  importsLocalBusiness,
+  isLocalBusinessPath,
+  localBusinessFiles,
+  localBusinessGuidance,
+} from './local-business.ts';
+export {
+  DIET_TAGS,
+  MENUS_SCHEMA,
+  MENU_IMPORT,
+  MENU_PATH,
+  MENU_SOURCE,
+  QR_PATH,
+  asksForMenu,
+  importsMenu,
+  isMenuPath,
+  menuFiles,
+  menuGuidance,
+} from './menus.ts';
+export {
+  QUOTE_FORM,
+  QUOTE_IMPORT,
+  QUOTE_PATH,
+  QUOTE_SCHEMA,
+  QUOTE_SOURCE,
+  asksForQuote,
+  importsQuote,
+  isQuotePath,
+  quoteFiles,
+  quoteGuidance,
+} from './quotes.ts';
+export { QR_SOURCE } from './qr-source.ts';
+export {
+  BOOKING_IMPORT,
+  BOOKING_MIGRATION,
+  BOOKING_NOTIFY_PATH,
+  BOOKING_NOTIFY_SOURCE,
+  BOOKING_PATH,
+  BOOKING_SOURCE,
+  asksForNativeBooking,
+  bookingMigrationPath,
+  bookingNativeFiles,
+  bookingNativeGuidance,
+  importsBooking,
+  isBookingNativePath,
+  withBookingMigrationOrder,
+} from './booking-native.ts';
 export {
   UI_API_SECTION,
   UI_COMPONENTS,
@@ -373,6 +487,7 @@ export {
   providerForRequest,
   resolveModel,
   selectProvider,
+  supportsImageInput,
 } from './select-client.ts';
 export { PROVIDER_NAMES } from './select-client.ts';
 export type { ProviderEnv, ProviderName } from './select-client.ts';

@@ -388,6 +388,27 @@ jobs:
             echo "VIBLD_GITHUB_WEBHOOK_SECRET not set -- pull request state stays unreported on this deploy." >> "$GITHUB_STEP_SUMMARY"
           fi
 
+      # Connect Supabase (D193): this deployment's own Supabase OAuth app.
+      # Optional; unset leaves whatever the Worker has, and without both
+      # owners paste a Supabase access token instead.
+      - name: Sync the Supabase OAuth app to the Worker
+        shell: bash
+        working-directory: apps/web
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          SUPABASE_OAUTH_CLIENT_ID: ${{ secrets.SUPABASE_OAUTH_CLIENT_ID }}
+          SUPABASE_OAUTH_CLIENT_SECRET: ${{ secrets.SUPABASE_OAUTH_CLIENT_SECRET }}
+        run: |
+          set -euo pipefail
+          if [ -n "$SUPABASE_OAUTH_CLIENT_ID" ] && [ -n "$SUPABASE_OAUTH_CLIENT_SECRET" ]; then
+            printf '%s' "$SUPABASE_OAUTH_CLIENT_ID" | pnpm dlx wrangler@4.137.0 secret put SUPABASE_OAUTH_CLIENT_ID
+            printf '%s' "$SUPABASE_OAUTH_CLIENT_SECRET" | pnpm dlx wrangler@4.137.0 secret put SUPABASE_OAUTH_CLIENT_SECRET
+            echo "Synced the Supabase OAuth app." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "SUPABASE_OAUTH_CLIENT_ID/SUPABASE_OAUTH_CLIENT_SECRET not both set -- left as the Worker has them." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
       # L44's nightly provider-balance check. Optional, same rule as every
       # secret above: unset means the check still runs and logs, it just
       # cannot send. Cloudflare Secrets are per-Worker, not shared.

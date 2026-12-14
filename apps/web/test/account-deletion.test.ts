@@ -403,6 +403,16 @@ async function seed(w: World, { siteLive = false } = {}) {
     USER,
     at,
   );
+  // An Event pass (D297), bought with money like the top-up beside it.
+  await exec(
+    db,
+    `INSERT INTO project_passes
+       (stripe_checkout_session_id, project_id, user_id, starts_at, ends_at,
+        created_at)
+     VALUES ('cs_pass_leaver', 'proj_cus_leaver', ?1, ?2, ?2, ?2)`,
+    USER,
+    at,
+  );
   // USER was referred by OTHER and it paid out: both grants are ledger.
   await exec(
     db,
@@ -1531,6 +1541,9 @@ describe('the purge', () => {
       // D189: deleted in `deleteAccountRows`, once disconnected at
       // Cloudflare by the account rows step.
       'custom_domains.user_id',
+      // D282: deleted in `deleteAccountRows`; the Stripe account stays
+      // the owner's (D287).
+      'payment_accounts.user_id',
       'admin_audit_log.target_user_id',
     ]);
     const tables =

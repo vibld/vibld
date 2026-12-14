@@ -15,6 +15,8 @@ import {
   type TemplateGroup,
 } from '@vibld/ai/design-categories';
 
+import { cabinet } from '../anatomy/cabinet';
+import { AnatomyFigure } from '../components/AnatomyFigure';
 import { PageHead } from '../components/SiteChrome';
 import { TemplatePreview } from '../components/TemplatePreview';
 import { approxCount } from '../counts';
@@ -70,6 +72,8 @@ export interface TemplateCard {
   preview?: PreviewSpec;
   /** The style-cards file its preview is in (app/style-cards.ts). */
   visuals?: number;
+  /** A screenshot under public/, 1440 by 900, drawn in place of a preview. */
+  shot?: string;
 }
 
 /**
@@ -278,6 +282,16 @@ export default function Templates() {
       >
         <CategoryNav place={place} counts={counts} />
       </PageHead>
+      {place.group ? null : (
+        <section
+          className="lb-section lb-section--tight"
+          aria-label="How the catalog is organized"
+        >
+          <div className="lb-wrap vb-fig-row">
+            <AnatomyFigure figure={cabinet(approxCount(designCount))} />
+          </div>
+        </section>
+      )}
       <section
         className="lb-section lb-section--tight"
         aria-labelledby="gallery-title"
@@ -544,7 +558,16 @@ export function TemplateCardView({
   return (
     <li className="lb-tpl" id={`template-${card.id}`} hidden={hidden}>
       <Link to={card.href} className="lb-tpl__link">
-        {preview ? (
+        {card.shot ? (
+          <img
+            className="lb-tpl__shot"
+            src={card.shot}
+            width={1440}
+            height={900}
+            alt=""
+            loading="lazy"
+          />
+        ) : preview ? (
           <TemplatePreview spec={preview} />
         ) : (
           <div className="tp" aria-hidden="true">

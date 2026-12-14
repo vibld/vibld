@@ -529,6 +529,20 @@ export const STYLE_PRESETS: readonly StylePreset[] = [
   },
 ] as const;
 
+/**
+ * Presets the builder no longer offers (docs/decisions.md, D255). They stay
+ * in `STYLE_PRESETS`, so a project that already chose one keeps building
+ * with it, but the picker, suggestions and vibld.com list only
+ * `LISTED_STYLE_PRESETS`.
+ */
+export const RETIRED_STYLE_PRESETS: ReadonlySet<StylePresetId> = new Set([
+  'neumorphism',
+  'gradient',
+]);
+
+export const LISTED_STYLE_PRESETS: readonly StylePreset[] =
+  STYLE_PRESETS.filter((preset) => !RETIRED_STYLE_PRESETS.has(preset.id));
+
 const BY_ID = new Map(STYLE_PRESETS.map((preset) => [preset.id, preset]));
 
 export function isStylePresetId(value: unknown): value is StylePresetId {
@@ -741,7 +755,7 @@ export const MAX_SUGGESTED_STYLES = 4;
 export function suggestStyles(text: string): StylePresetId[] {
   const moods = new Set(moodsInText(text));
   if (moods.size === 0) return [];
-  const scored = STYLE_PRESETS.map((preset, order) => ({
+  const scored = LISTED_STYLE_PRESETS.map((preset, order) => ({
     id: preset.id,
     order,
     score: PRESET_MOODS[preset.id].filter((mood) => moods.has(mood)).length,

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import { KEYS_FILE_PATH, MAX_KEYS_FILE_CHARS } from '@vibld/core';
 import type { ProjectFile } from '@vibld/core';
 import {
   MAX_UPDATE_CONTENT_CHARS,
@@ -213,12 +214,32 @@ describe('where an update may write', () => {
     assert.equal(pathProblem('src/..hidden/a.ts'), undefined);
   });
 
+  it("lets a project's keys file in on top of its limits, under its own (D193)", () => {
+    const full = Array.from({ length: MAX_UPDATE_FILES }, (_, i) => ({
+      path: `src/f${i}.ts`,
+      content: i === 0 ? 'x'.repeat(MAX_UPDATE_CONTENT_CHARS - 20_000) : '',
+    }));
+    const keys = { path: KEYS_FILE_PATH, content: 'VITE_A=1\n'.repeat(2500) };
+    assert.equal(filesProblem([...full, keys]), undefined);
+    assert.match(
+      filesProblem([
+        ...full,
+        { path: KEYS_FILE_PATH, content: 'x'.repeat(MAX_KEYS_FILE_CHARS + 1) },
+      ]) ?? '',
+      /keys are too long/,
+    );
+    assert.match(
+      filesProblem([...full, keys, keys]) ?? '',
+      /appears twice|at most/,
+    );
+  });
+
   it('bounds an update as a preview start is bounded', () => {
     const many = Array.from({ length: MAX_UPDATE_FILES + 1 }, (_, i) => ({
       path: `src/f${i}.ts`,
       content: '',
     }));
-    assert.match(filesProblem(many) ?? '', /at most 79 files/);
+    assert.match(filesProblem(many) ?? '', /at most 90 files/);
     assert.match(
       filesProblem([
         { path: 'src/big.ts', content: 'x'.repeat(MAX_UPDATE_CONTENT_CHARS) },

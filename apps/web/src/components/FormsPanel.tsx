@@ -1,0 +1,398 @@
+import { useEffect, useRef, useState } from 'react';
+import { isQuoteForm, SUBMISSION_STATUSES } from '@vibld/core';
+import type { SubmissionStatus } from '@vibld/core';
+import {
+  exportFormResponses,
+  fetchFormsInbox,
+  removeFormResponses,
+  saveFormEmail,
+  saveFormStatus,
+} from '../projects/projects-client.ts';
+import type {
+  FormSubmissionView,
+  FormSummaryView,
+} from '../projects/projects-client.ts';
+
+const UNREACHABLE =
+  'vibld could not be reached. Check your connection and try again.';
+
+type Load =
+  | { kind: 'loading' }
+  | {
+      kind: 'ready';
+      email: boolean;
+      forms: FormSummaryView[];
+      submissions: FormSubmissionView[];
+      next: string | null;
+    }
+  | { kind: 'failed'; error: string };
+
+/** How each status of a quote request reads (D304). */
+const STATUS_LABELS: Record<SubmissionStatus, string> = {
+  new: 'New',
+  quoted: 'Quoted',
+  won: 'Won',
+  lost: 'Lost',
+};
+
+/** When a response came, in the owner's own time and words. */
+function when(iso: string): string {
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime())
+    ? iso
+    : date.toLocaleString('en-US', {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+      });
+}
+
+/**
+ * The responses to the forms on the project's published site
+ * (docs/decisions.md D281): newest first, one form or all, each removable,
+ * with the email about new ones and an export of every one as CSV or JSON.
+ * A response to a quote form carries a status the owner sets, new, quoted,
+ * won or lost, and that form's list can show one status (D304).
+ *
+ * A site sends a form to `/__vibld/forms/<name>` on its own address, which
+ * the build writes when a page has a form; apps/publish keeps what comes
+ * in. A preview keeps nothing, so a test there does not land here.
+ */
+export function FormsPanel({ projectId }: { projectId: string | null }) {
+  const [load, setLoad] = useState<Load>({ kind: 'loading' });
+  const [form, setForm] = useState<string | null>(null);
+  const [status, setStatus] = useState<SubmissionStatus | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  // The filter the list on screen is for, so a page of older responses
+  // asked for under another filter is dropped rather than appended.
+  const filter = `${form ?? ''}|${status ?? ''}`;
+  const shown = useRef(filter);
+
+  useEffect(() => {
+    if (!projectId) return;
+    let live = true;
+    shown.current = filter;
+    setLoad({ kind: 'loading' });
+    fetchFormsInbox(projectId, { form, status }).then(
+      (result) => {
+        if (!live) return;
+        setLoad(
+          result.ok
+            ? { kind: 'ready', ...result.value }
+            : { kind: 'failed', error: result.failure.message },
+        );
+      },
+      () => {
+        if (live) setLoad({ kind: 'failed', error: UNREACHABLE });
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [projectId, form, status, filter]);
+
+  if (!projectId) {
+    return (
+      <div className="forms-inbox">
+        <p className="pane-note">Forms need a saved project.</p>
+      </div>
+    );
+  }
+
+  async function more() {
+    if (load.kind !== 'ready' || !load.next || !projectId) return;
+    const asked = filter;
+    setBusy(true);
+    const result = await fetchFormsInbox(projectId, {
+      form,
+      status,
+      before: load.next,
+    }).catch(() => null);
+    setBusy(false);
+    if (shown.current !== asked) return;
+    if (!result || !result.ok) {
+      setNote(result ? result.failure.message : UNREACHABLE);
+      return;
+    }
+    setLoad((current) =>
+      current.kind === 'ready'
+        ? {
+            ...current,
+            submissions: [...current.submissions, ...result.value.submissions],
+            next: result.value.next,
+          }
+        : current,
+    );
+  }
+
+  async function toggleEmail(email: boolean) {
+    if (!projectId) return;
+    setBusy(true);
+    setNote(null);
+    const result = await saveFormEmail(projectId, email).catch(() => null);
+    setBusy(false);
+    if (!result || !result.ok) {
+      setNote(result ? result.failure.message : UNREACHABLE);
+      return;
+    }
+    setLoad((current) =>
+      current.kind === 'ready' ? { ...current, email: result.value } : current,
+    );
+  }
+
+  async function mark(submission: FormSubmissionView, next: SubmissionStatus) {
+    if (!projectId) return;
+    const asked = filter;
+    setBusy(true);
+    setNote(null);
+    const result = await saveFormStatus(projectId, submission.id, next).catch(
+      () => null,
+    );
+    setBusy(false);
+    if (!result || !result.ok) {
+      setNote(result ? result.failure.message : UNREACHABLE);
+      return;
+    }
+    // A list asked for under another filter meanwhile has replaced the one
+    // this response was marked in; leave it as the server sent it.
+    if (shown.current !== asked) return;
+    setLoad((current) =>
+      current.kind === 'ready'
+        ? {
+            ...current,
+            // A response marked out of the status the list shows leaves it.
+            submissions: current.submissions
+              .map((row) =>
+                row.id === submission.id
+                  ? { ...row, status: result.value }
+                  : row,
+              )
+              .filter((row) => status === null || row.status === status),
+          }
+        : current,
+    );
+  }
+
+  async function remove(submission: FormSubmissionView) {
+    if (!projectId) return;
+    setBusy(true);
+    setNote(null);
+    const result = await removeFormResponses(projectId, {
+      id: submission.id,
+    }).catch(() => null);
+    setBusy(false);
+    if (!result || !result.ok) {
+      setNote(result ? result.failure.message : UNREACHABLE);
+      return;
+    }
+    setLoad((current) =>
+      current.kind === 'ready'
+        ? {
+            ...current,
+            submissions: current.submissions.filter(
+              (row) => row.id !== submission.id,
+            ),
+            forms: current.forms
+              .map((entry) =>
+                entry.name === submission.form
+                  ? { ...entry, count: entry.count - 1 }
+                  : entry,
+              )
+              .filter((entry) => entry.count > 0),
+          }
+        : current,
+    );
+    // The filtered form's last response is gone, so is its option.
+    if (
+      form === submission.form &&
+      load.kind === 'ready' &&
+      load.forms.some((entry) => entry.name === form && entry.count <= 1)
+    ) {
+      setForm(null);
+      setStatus(null);
+    }
+  }
+
+  async function download(format: 'csv' | 'json') {
+    if (!projectId) return;
+    setBusy(true);
+    setNote(null);
+    const result = await exportFormResponses(projectId, format, form).catch(
+      () => null,
+    );
+    setBusy(false);
+    if (!result || !result.ok) {
+      setNote(result ? result.failure.message : UNREACHABLE);
+      return;
+    }
+    const url = URL.createObjectURL(result.value.blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = result.value.filename;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1_000);
+  }
+
+  const total =
+    load.kind === 'ready'
+      ? load.forms.reduce((sum, entry) => sum + entry.count, 0)
+      : 0;
+
+  return (
+    <div className="forms-inbox">
+      <p className="pane-note">
+        What visitors send through the forms on your published site. A preview
+        keeps nothing, so test a form on the published site.
+      </p>
+      {load.kind === 'loading' ? (
+        <p className="pane-note">Loading responses…</p>
+      ) : null}
+      {load.kind === 'failed' ? (
+        <p className="pane-note pane-note--error" role="alert">
+          {load.error}
+        </p>
+      ) : null}
+      {load.kind === 'ready' ? (
+        <>
+          <label className="forms-inbox__email">
+            <input
+              type="checkbox"
+              checked={load.email}
+              disabled={busy}
+              onChange={(event) => void toggleEmail(event.target.checked)}
+            />{' '}
+            Email me about new responses
+          </label>
+          {load.forms.length > 0 ? (
+            <div className="forms-inbox__bar">
+              <label>
+                Form{' '}
+                <select
+                  value={form ?? ''}
+                  onChange={(event) => {
+                    setForm(event.target.value || null);
+                    setStatus(null);
+                  }}
+                >
+                  <option value="">All forms ({total})</option>
+                  {load.forms.map((entry) => (
+                    <option key={entry.name} value={entry.name}>
+                      {entry.name} ({entry.count})
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {form !== null && isQuoteForm(form) ? (
+                <label>
+                  Status{' '}
+                  <select
+                    value={status ?? ''}
+                    onChange={(event) =>
+                      setStatus(
+                        (event.target.value || null) as SubmissionStatus | null,
+                      )
+                    }
+                  >
+                    <option value="">Any</option>
+                    {SUBMISSION_STATUSES.map((value) => (
+                      <option key={value} value={value}>
+                        {STATUS_LABELS[value]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ) : null}
+              <button
+                type="button"
+                className="chip"
+                disabled={busy}
+                onClick={() => void download('csv')}
+              >
+                Export CSV
+              </button>
+              <button
+                type="button"
+                className="chip"
+                disabled={busy}
+                onClick={() => void download('json')}
+              >
+                Export JSON
+              </button>
+            </div>
+          ) : null}
+          {load.submissions.length === 0 ? (
+            <p className="pane-note">
+              No responses yet. Ask for a form in the chat, such as a contact
+              form or a volunteer sign-up, then publish the site.
+            </p>
+          ) : (
+            <ul className="forms-inbox__list">
+              {load.submissions.map((submission) => (
+                <li key={submission.id} className="forms-inbox__item">
+                  <p className="forms-inbox__meta">
+                    <strong>{submission.form}</strong>{' '}
+                    <span>{when(submission.createdAt)}</span>
+                  </p>
+                  <dl className="forms-inbox__fields">
+                    {Object.entries(submission.data).map(([name, value]) => (
+                      <div key={name}>
+                        <dt>{name}</dt>
+                        <dd>
+                          {Array.isArray(value) ? value.join(', ') : value}
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                  {isQuoteForm(submission.form) ? (
+                    <label className="forms-inbox__status">
+                      Status{' '}
+                      <select
+                        value={submission.status}
+                        disabled={busy}
+                        onChange={(event) =>
+                          void mark(
+                            submission,
+                            event.target.value as SubmissionStatus,
+                          )
+                        }
+                      >
+                        {SUBMISSION_STATUSES.map((value) => (
+                          <option key={value} value={value}>
+                            {STATUS_LABELS[value]}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  ) : null}
+                  <button
+                    type="button"
+                    className="chip"
+                    disabled={busy}
+                    onClick={() => void remove(submission)}
+                  >
+                    Remove
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {load.next ? (
+            <button
+              type="button"
+              className="chip"
+              disabled={busy}
+              onClick={() => void more()}
+            >
+              Show older
+            </button>
+          ) : null}
+        </>
+      ) : null}
+      {note ? (
+        <p className="pane-note pane-note--error" role="alert">
+          {note}
+        </p>
+      ) : null}
+    </div>
+  );
+}

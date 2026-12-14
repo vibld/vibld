@@ -17,6 +17,10 @@
  * file and line in the project's own snapshot, and `withPicks` writes it
  * into the message, where the person sending it can read exactly what the
  * model is told.
+ *
+ * Edit text (D209) is the third mode: click an element's text, type, and
+ * the page reports the text before and after with the same description,
+ * which `applyTextEdit` (text-edit.ts) writes into the source.
  */
 
 import type { ProjectFile } from './types.ts';
@@ -34,7 +38,10 @@ export const INSPECT_MESSAGE = {
  */
 export const INSPECTOR_PATH = '/__vibld/inspect.js';
 
-export type InspectMode = 'select' | 'annotate';
+export type InspectMode = 'select' | 'annotate' | 'edit';
+
+/** What a pick was made with: the two modes that attach to a message. */
+export type PickKind = 'select' | 'annotate';
 
 /** One element, as the page describes it. */
 export interface PickedElement {
@@ -55,7 +62,7 @@ export interface PickedElement {
 
 /** What one Select or Annotate gesture produced. */
 export interface PreviewPick {
-  kind: InspectMode;
+  kind: PickKind;
   elements: PickedElement[];
 }
 
@@ -150,6 +157,55 @@ function readElement(value: unknown): PickedElement | null {
   return element;
 }
 
+/** Text typed over an element's own in Edit text (D209), as the page reports it. */
+export interface PreviewTextEdit {
+  /** The page's number for the edit, which the builder's answer names. */
+  id: number;
+  element: PickedElement;
+  /** The element's text before, and after, whitespace read as the page shows it. */
+  before: string;
+  after: string;
+}
+
+/**
+ * Longer than any text an edit takes (MAX_EDIT_TEXT in text-edit.ts),
+ * so a long one is refused for its length rather than dropped unread.
+ */
+const MAX_REPORTED_TEXT = 10_000;
+
+/**
+ * A page's text edit, checked as `readPick` checks a pick: the page is the
+ * project's code, so nothing in the message is taken on trust.
+ */
+export function readTextEdit(value: unknown): PreviewTextEdit | null {
+  if (!value || typeof value !== 'object') return null;
+  const data = value as Record<string, unknown>;
+  if (data.source !== INSPECT_MESSAGE.fromPage || data.kind !== 'edited') {
+    return null;
+  }
+  const { id, before, after } = data;
+  if (
+    typeof id !== 'number' ||
+    !Number.isInteger(id) ||
+    id < 1 ||
+    id > 2 ** 31 ||
+    typeof before !== 'string' ||
+    typeof after !== 'string' ||
+    before.length > MAX_REPORTED_TEXT ||
+    after.length > MAX_REPORTED_TEXT
+  ) {
+    return null;
+  }
+  const element = readElement(data.element);
+  if (!element) return null;
+  return {
+    id,
+    element,
+    before: before.replace(/\s+/g, ' ').trim(),
+    after: after.replace(/\s+/g, ' ').trim(),
+  };
+}
+
 /** A file and line in the project's snapshot. */
 export interface PickLocation {
   path: string;
@@ -214,6 +270,37 @@ function isSource(path: string): boolean {
   return /\.(?:tsx|jsx|ts|js|html)$/.test(path);
 }
 
+/** The exact path, else the longest project path the stack's ends with. */
+function fileAt(path: string, sources: ProjectFile[]): ProjectFile | undefined {
+  return (
+    sources.find((file) => file.path === path) ??
+    sources
+      .filter((file) => path.endsWith(`/${file.path}`))
+      .sort((a, b) => b.path.length - a.path.length)[0]
+  );
+}
+
+/**
+ * The files an element names, in the order `locatePick` searches them: the
+ * one the dev server's stack named, then those defining the components it
+ * sits in, innermost first. Each once.
+ */
+export function namedFiles(
+  element: PickedElement,
+  files: ProjectFile[],
+): ProjectFile[] {
+  const named: ProjectFile[] = [];
+  const add = (file: ProjectFile | undefined) => {
+    if (file && !named.includes(file)) named.push(file);
+  };
+  if (element.file) add(fileAt(element.file, files));
+  for (const name of element.components) {
+    const definition = definitionOf(name, files);
+    if (definition) add(fileAt(definition.path, files));
+  }
+  return named;
+}
+
 /**
  * Where an element is written, in the files the preview is running.
  *
@@ -228,12 +315,7 @@ export function locatePick(
   files: ProjectFile[],
 ): PickLocation | null {
   const sources = files.filter((file) => isSource(file.path));
-  // The exact path, else the longest project path the stack's ends with.
-  const byPath = (path: string) =>
-    sources.find((file) => file.path === path) ??
-    sources
-      .filter((file) => path.endsWith(`/${file.path}`))
-      .sort((a, b) => b.path.length - a.path.length)[0];
+  const byPath = (path: string) => fileAt(path, sources);
   const search = needles(element);
   // The first needle found wins. Where it is written more than once (two
   // buttons sharing a class), the occurrence nearest `near`, the line the
@@ -379,7 +461,15 @@ export function withPicks(
  * own message came from. It does nothing until asked: Select outlines what
  * is under the pointer and reports the element clicked, without the click
  * reaching the app; Annotate lets somebody drag a box and reports the
- * elements inside it. Escape, or a message from the builder, stops either.
+ * elements inside it; Edit text (D209) outlines elements with text of their
+ * own, and makes the one clicked editable as plain text. Enter or leaving
+ * it reports the text before and after, Escape puts the old text back.
+ * Escape, or a message from the builder, stops any of them.
+ *
+ * An edit leaves the element's own nodes in place, which React holds: what
+ * was typed is put back as it was, and only an element whose text is one
+ * text node shows the new text at once. The builder answers each edit, and
+ * one it could not write is put back to the old text.
  */
 export const INSPECTOR_SCRIPT = `(function () {
   'use strict';
@@ -395,6 +485,11 @@ export const INSPECTOR_SCRIPT = `(function () {
   var layer = null;
   var box = null;
   var start = null;
+  // Edit text: the element being edited, the number of the last edit
+  // reported, and the text shown for each still waiting on its answer.
+  var editing = null;
+  var edits = 0;
+  var waiting = {};
 
   function post(message) {
     message.source = FROM_PAGE;
@@ -503,9 +598,88 @@ export const INSPECTOR_SCRIPT = `(function () {
     tag.style.top = Math.max(0, rect.top - 20) + 'px';
   }
 
-  function hide() {
+  function unshow() {
     if (outline) { outline.remove(); tag.remove(); outline = null; tag = null; }
+  }
+
+  function hide() {
+    unshow();
     if (layer) { layer.remove(); layer = null; box = null; start = null; }
+  }
+
+  function inEdit(node) {
+    return editing !== null && node instanceof Node && editing.node.contains(node);
+  }
+
+  // Text of its own: a text node among its children that is not only
+  // whitespace. What Edit text offers to edit.
+  function ownText(node) {
+    if (!(node instanceof HTMLElement) || ours(node) || node.isContentEditable) return false;
+    if (/^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE|TEXTAREA|INPUT|SELECT|OPTION)$/.test(node.tagName)) return false;
+    for (var child = node.firstChild; child; child = child.nextSibling) {
+      if (child.nodeType === 3 && /\\S/.test(child.nodeValue)) return true;
+    }
+    return false;
+  }
+
+  function flat(value) {
+    return String(value || '').replace(/\\s+/g, ' ').trim();
+  }
+
+  function begin(node) {
+    editing = {
+      node: node,
+      element: describe(node),
+      before: flat(node.textContent),
+      children: Array.prototype.slice.call(node.childNodes),
+      editable: node.getAttribute('contenteditable'),
+      outline: node.style.outline,
+      offset: node.style.outlineOffset
+    };
+    unshow();
+    try { node.contentEditable = 'plaintext-only'; } catch (e) {}
+    if (node.contentEditable !== 'plaintext-only') node.contentEditable = 'true';
+    node.style.outline = '2px solid #ff4a1c';
+    node.style.outlineOffset = '2px';
+    node.addEventListener('blur', onBlur);
+    node.focus();
+    var range = document.createRange();
+    range.selectNodeContents(node);
+    var selection = window.getSelection();
+    if (selection) { selection.removeAllRanges(); selection.addRange(range); }
+  }
+
+  function onBlur() {
+    finish(true);
+  }
+
+  function finish(commit) {
+    var current = editing;
+    if (!current) return;
+    editing = null;
+    var node = current.node;
+    node.removeEventListener('blur', onBlur);
+    var after = flat(node.textContent);
+    if (current.editable === null) node.removeAttribute('contenteditable');
+    else node.setAttribute('contenteditable', current.editable);
+    node.style.outline = current.outline;
+    node.style.outlineOffset = current.offset;
+    while (node.firstChild) node.removeChild(node.firstChild);
+    for (var i = 0; i < current.children.length; i++) node.appendChild(current.children[i]);
+    if (document.activeElement === node) node.blur();
+    if (!commit || after === current.before) return;
+    var id = ++edits;
+    var texts = current.children.filter(function (child) {
+      return child.nodeType === 1 || (child.nodeType === 3 && /\\S/.test(child.nodeValue));
+    });
+    if (texts.length === 1 && texts[0].nodeType === 3 && after) {
+      var text = texts[0];
+      var old = text.nodeValue;
+      var shown = old.match(/^\\s*/)[0] + after + old.match(/\\s*$/)[0];
+      waiting[id] = { node: text, old: old, shown: shown };
+      text.nodeValue = shown;
+    }
+    post({ kind: 'edited', id: id, before: current.before, after: after, element: current.element });
   }
 
   function onMove(event) {
@@ -514,6 +688,12 @@ export const INSPECTOR_SCRIPT = `(function () {
       return;
     }
     var node = event.target;
+    if (mode === 'edit') {
+      if (editing) return;
+      if (ownText(node)) show(node);
+      else unshow();
+      return;
+    }
     if (mode !== 'select' || !(node instanceof Element) || ours(node)) return;
     show(node);
   }
@@ -527,6 +707,12 @@ export const INSPECTOR_SCRIPT = `(function () {
 
   function block(event) {
     if (mode === null && Date.now() > swallowUntil) return;
+    // In the text being edited, the caret and the selection are the
+    // browser's to move, and the app still hears nothing of it.
+    if (inEdit(event.target) && event.type !== 'click' && event.type !== 'submit') {
+      event.stopImmediatePropagation();
+      return;
+    }
     event.preventDefault();
     event.stopImmediatePropagation();
   }
@@ -534,8 +720,14 @@ export const INSPECTOR_SCRIPT = `(function () {
   function onClick(event) {
     if (mode === null && Date.now() > swallowUntil) return;
     block(event);
-    if (mode !== 'select') return;
     var node = event.target;
+    if (mode === 'edit') {
+      if (inEdit(node)) return;
+      if (editing) finish(true);
+      if (ownText(node)) begin(node);
+      return;
+    }
+    if (mode !== 'select') return;
     if (!(node instanceof Element) || ours(node)) return;
     post({ kind: 'selected', elements: [describe(node)] });
     stop();
@@ -592,7 +784,7 @@ export const INSPECTOR_SCRIPT = `(function () {
   // The drawing gesture, taken in window's capture phase like Select's
   // presses, so none of it reaches the app's own pointer handlers.
   function onPointer(event) {
-    if (mode === 'select') {
+    if (mode === 'select' || mode === 'edit') {
       if (event.type !== 'pointermove') block(event);
       return;
     }
@@ -644,6 +836,7 @@ export const INSPECTOR_SCRIPT = `(function () {
 
   function stop() {
     if (mode === null) return;
+    finish(false);
     mode = null;
     hide();
     post({ kind: 'mode', mode: null });
@@ -668,10 +861,45 @@ export const INSPECTOR_SCRIPT = `(function () {
   window.addEventListener('touchend', onTouch, true);
   window.addEventListener('submit', block, true);
   window.addEventListener('keydown', function (event) {
+    if (inEdit(event.target)) {
+      event.stopImmediatePropagation();
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        finish(false);
+      } else if (event.key === 'Enter' && !event.isComposing) {
+        // A line break cannot be written into most text as it is shown,
+        // so Shift+Enter adds none either.
+        event.preventDefault();
+        if (!event.shiftKey) finish(true);
+      }
+      return;
+    }
     if (event.key === 'Escape' && mode !== null) {
       block(event);
       stop();
     }
+  }, true);
+  // Typing in the text being edited is the edit's, not the app's.
+  function quiet(event) {
+    if (inEdit(event.target)) event.stopImmediatePropagation();
+  }
+  window.addEventListener('keyup', quiet, true);
+  window.addEventListener('keypress', quiet, true);
+  window.addEventListener('beforeinput', quiet, true);
+  window.addEventListener('input', quiet, true);
+  // Pasted or dropped in as plain text, where contentEditable would
+  // otherwise take markup.
+  window.addEventListener('paste', function (event) {
+    if (!inEdit(event.target)) return;
+    event.stopImmediatePropagation();
+    event.preventDefault();
+    var text = event.clipboardData ? event.clipboardData.getData('text/plain') : '';
+    document.execCommand('insertText', false, text.replace(/\\s+/g, ' '));
+  }, true);
+  window.addEventListener('drop', function (event) {
+    if (!inEdit(event.target)) return;
+    event.stopImmediatePropagation();
+    event.preventDefault();
   }, true);
 
   window.addEventListener('message', function (event) {
@@ -682,9 +910,19 @@ export const INSPECTOR_SCRIPT = `(function () {
       post({ kind: 'ready' });
       return;
     }
+    // The builder's answer to an edit: one it could not write goes back to
+    // the old text, unless the page has put something else there since.
+    if (data.kind === 'edit-result') {
+      var entry = typeof data.id === 'number' && waiting.hasOwnProperty(data.id) ? waiting[data.id] : null;
+      if (!entry) return;
+      delete waiting[data.id];
+      if (data.ok !== true && entry.node.nodeValue === entry.shown) entry.node.nodeValue = entry.old;
+      return;
+    }
     if (data.kind !== 'mode') return;
+    finish(false);
     hide();
-    mode = data.mode === 'select' || data.mode === 'annotate' ? data.mode : null;
+    mode = data.mode === 'select' || data.mode === 'annotate' || data.mode === 'edit' ? data.mode : null;
     if (mode === 'annotate') annotate();
     post({ kind: 'mode', mode: mode });
   });

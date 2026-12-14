@@ -3,11 +3,13 @@ import {
   PUBLISHED_SITE_HEADERS,
   withDefaultHeaders,
 } from '@vibld/security-headers';
+import { gate } from './access.ts';
+import type { AccessLimiter } from './access.ts';
 import { contentTypeFor } from './content-type.ts';
 import { isAuthorizedInternalCaller } from './internal-auth.ts';
 import { PublishStore } from './publish-store.ts';
 import { candidatePaths, fallbackPaths, isNavigation } from './resolve-path.ts';
-import { isMediaPath, subdomainOrigin } from '@vibld/core';
+import { formRoute, isMediaPath, subdomainOrigin } from '@vibld/core';
 import {
   MEDIA_MANIFEST_PATH,
   readMediaManifest,
@@ -38,6 +40,10 @@ import {
 } from './prerender.ts';
 import type { BrowserBinding } from './prerender.ts';
 import { RENDER_BUDGET_NAME } from './render-budget.ts';
+import { injectAffiliate, readAffiliateLinks } from './affiliate.ts';
+import { injectBadge } from './badge.ts';
+import { handleForm, injectFormsLoader, turnstileApplies } from './forms.ts';
+import type { FormsEnv } from './forms.ts';
 import { isPreviewShaped, isValidSlug } from './slug.ts';
 import type { PublishD1Database, PublishR2Bucket } from './types.ts';
 
@@ -67,6 +73,18 @@ export interface Env {
    * (render-budget.ts) because a rate limit counts per location.
    */
   RENDER_BUDGET?: RenderBudgetNamespace;
+  /** Password tries on an invite-only site, per visitor and site (D295). */
+  SITE_ACCESS_ATTEMPTS?: AccessLimiter;
+  /** Forms on published sites (D281, forms.ts): Turnstile's two keys. */
+  FORMS_TURNSTILE_SITE_KEY?: string;
+  FORMS_TURNSTILE_SECRET_KEY?: string;
+  /** Form responses from one address to one site (forms.ts). */
+  FORM_SUBMIT_BURST?: RateLimit;
+  /**
+   * vibld's affiliate tags for registry links (D292, affiliate.ts), as JSON.
+   * Unset means registry links go to the store untagged.
+   */
+  VIBLD_AFFILIATE_LINKS?: string;
 }
 
 interface RenderBudgetNamespace {
@@ -196,7 +214,7 @@ async function handlePublish(request: Request, env: Env): Promise<Response> {
   // site's own file there is dropped rather than overwritten later.
   const own = files.filter((file) => !file.path.startsWith(RENDER_PREFIX));
   await store.putFiles(resolvedSlug, generation, withMediaManifest(own));
-  if (!(await store.promote(resolvedSlug, generation))) {
+  if (!(await store.promote(resolvedSlug, generation, new Date(), projectId))) {
     // Something else got there first. The bytes are this request's own,
     // under a prefix nothing points at, so clearing them cannot touch what
     // the winner is keeping.
@@ -301,6 +319,86 @@ async function handleUnpublish(request: Request, env: Env): Promise<Response> {
 }
 
 /**
+ * Move a site's address to another of its owner's projects (internal API,
+ * D238).
+ *
+ * The receiving project takes the slug, and its own address, if it had
+ * one, goes to the project the slug came from (`PublishStore.moveSlug`).
+ * Both are then taken down, which deletes what they served: the slug was
+ * serving the other project's site, and the address handed back was
+ * serving this one's, and neither should go on doing so under a project it
+ * no longer belongs to. The receiving project's next publish puts it up at
+ * the slug, as publishing again after a takedown always has.
+ *
+ * Ownership is checked here, as on every route (ADR-0006): apps/web says
+ * who is asking and that the receiving project is theirs; the store knows
+ * whose slug this is.
+ */
+async function handleMove(request: Request, env: Env): Promise<Response> {
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return json({ error: 'Body must be valid JSON.' }, 400);
+  }
+  const { userId, projectId, slug } = (body ?? {}) as {
+    userId?: unknown;
+    projectId?: unknown;
+    slug?: unknown;
+  };
+  if (typeof userId !== 'string' || userId.length === 0) {
+    return json({ error: '"userId" is required.' }, 400);
+  }
+  if (typeof projectId !== 'string' || projectId.length === 0) {
+    return json({ error: '"projectId" is required.' }, 400);
+  }
+  if (typeof slug !== 'string' || !isValidSlug(slug)) {
+    return json({ error: '"slug" must be a valid address.' }, 400);
+  }
+
+  const store = new PublishStore(env.DB, env.PROJECT_CONTENT);
+  const result = await store.moveSlug(slug, userId, projectId);
+  if (!result.moved) {
+    const refusals = {
+      missing: [404, 'No site has that address.'],
+      'not-yours': [403, 'That address belongs to another account.'],
+      held: [
+        409,
+        'A site involved has been taken down by the operator and cannot be moved.',
+      ],
+      same: [409, 'This project already has that address.'],
+      changed: [
+        409,
+        'That address changed while it was being moved. Try again.',
+      ],
+    } as const;
+    const [status, error] = refusals[result.reason];
+    return json({ error }, status);
+  }
+  // Both are off the web already (the move's own batch). What is left is
+  // their files, each cleared on its own so one failure does not keep the
+  // other's: a failure leaves storage, which the next takedown clears.
+  // Only the revisions from before the move, so a publish that lands
+  // between the batch and this keeps its site (D240).
+  for (const down of [slug, result.displaced]) {
+    if (!down) continue;
+    try {
+      await store.clearMoved(down, result.clearUpTo);
+    } catch (error) {
+      console.error('publish: files not cleared after a move', down, error);
+    }
+  }
+
+  const hostname = env.PUBLISH_HOSTNAME ?? 'vibld-preview.dev';
+  return json({
+    slug,
+    url: `${subdomainOrigin(slug, hostname)}/`,
+    fromProjectId: result.fromProjectId,
+    ...(result.displaced ? { displaced: result.displaced } : {}),
+  });
+}
+
+/**
  * Take somebody else's published site off the web, and put it back (internal issue 172).
  *
  * Named by slug rather than by project, because that is what an operator has:
@@ -397,6 +495,9 @@ async function handleInternal(
   if (pathname === '/internal/unpublish' && request.method === 'POST') {
     return handleUnpublish(request, env);
   }
+  if (pathname === '/internal/move' && request.method === 'POST') {
+    return handleMove(request, env);
+  }
   if (pathname === '/internal/hold' && request.method === 'POST') {
     return handleHold(request, env);
   }
@@ -423,6 +524,32 @@ async function handlePublished(
   if (!resolved) {
     return new Response('Not found.', { status: 404 });
   }
+  // An invite-only site (D196, D295) lets in only a visitor with its link
+  // or its password, before anything of the site is read: its pages, its
+  // media, its robots.txt and a kept render alike.
+  const kept = await gate(
+    request,
+    slug,
+    resolved.access,
+    env.SITE_ACCESS_ATTEMPTS,
+  );
+  if (kept) return kept;
+  // A form on the site (D281) is answered before any of its files, so no
+  // file a site ships can take its forms' address.
+  const form = formRoute(pathname);
+  if (form) {
+    return handleForm(
+      request,
+      env as FormsEnv,
+      {
+        slug,
+        projectId: resolved.projectId,
+        readFile: async (path) =>
+          (await store.getFile(slug, resolved.generation, path))?.content,
+      },
+      form,
+    );
+  }
   const response = await serveResolved(
     env,
     store,
@@ -432,11 +559,16 @@ async function handlePublished(
     request,
     render,
   );
-  // The owner turned indexing off (D202): every response says so, pages,
-  // files and fallbacks alike, which is what search engines act on.
-  if (resolved.seo.indexing) return response;
+  const invited = resolved.access.mode !== 'public';
+  // The owner turned indexing off (D202), or the site is invite-only:
+  // every response says so, pages, files and fallbacks alike, which is
+  // what search engines act on.
+  if (resolved.seo.indexing && !invited) return response;
   const marked = new Response(response.body, response);
   marked.headers.set('x-robots-tag', 'noindex');
+  // What one guest was let in to see is not for a shared cache to hand
+  // the next visitor.
+  if (invited) marked.headers.set('cache-control', 'private, no-store');
   return marked;
 }
 
@@ -470,6 +602,12 @@ async function serveResolved(
     ...(seo.title ? { title: seo.title } : {}),
     ...(seo.description ? { description: seo.description } : {}),
   };
+  // Turnstile for the site's forms (D281), on a host its widget runs on.
+  const siteKey = env.FORMS_TURNSTILE_SITE_KEY;
+  const withForms = (html: string): string =>
+    siteKey && turnstileApplies(env as FormsEnv, new URL(request.url).host)
+      ? injectFormsLoader(html, siteKey)
+      : html;
   const overridesFor = (path: string): HeadOverrides =>
     path === 'index.html' || path === '__spa-fallback.html' ? home : image;
   // A known bot asking for a page its scripts draw gets it drawn (D204).
@@ -507,6 +645,10 @@ async function serveResolved(
       return undefined;
     }
   };
+  // Off where the owner switched vibld's tags off (D263), as if unset.
+  const affiliate = resolved.affiliate
+    ? readAffiliateLinks(env.VIBLD_AFFILIATE_LINKS)
+    : null;
   const page = async (
     content: string,
     path: string,
@@ -514,14 +656,17 @@ async function serveResolved(
     status: number = 200,
   ): Promise<Response> => {
     const type = contentTypeFor(path);
+    const html = type.startsWith('text/html');
     // The renderer asking for the page itself gets it as built: the pass
-    // over its render adds the head from what the page's scripts drew.
-    if (
-      !canonical ||
-      !type.startsWith('text/html') ||
-      request.headers.has(RENDER_HEADER)
-    ) {
-      return new Response(content, {
+    // over its render adds the head from what the page's scripts drew, and
+    // the badge, so a kept render never carries one of its own.
+    if (!canonical || !html || request.headers.has(RENDER_HEADER)) {
+      const served = html && !request.headers.has(RENDER_HEADER);
+      const tagged = served ? injectAffiliate(content, affiliate) : content;
+      const plain = served
+        ? withForms(resolved.badge ? injectBadge(tagged) : tagged)
+        : tagged;
+      return new Response(plain, {
         status,
         headers: { 'content-type': type },
       });
@@ -533,7 +678,11 @@ async function serveResolved(
     // The render was drawn from the page as built (`RENDER_HEADER`), so
     // its preview tags come from the title and description its scripts
     // wrote, and the owner's words go over those as on any page.
-    const body = injectHead(drawn ?? content, canonical, overridesFor(path));
+    const headed = injectHead(drawn ?? content, canonical, overridesFor(path));
+    // "Built with vibld" (D237), unless the owner switched it off.
+    // vibld's registry tags (D292), when any are configured.
+    const tagged = injectAffiliate(headed, affiliate);
+    const body = withForms(resolved.badge ? injectBadge(tagged) : tagged);
     return new Response(body, {
       status,
       headers: {

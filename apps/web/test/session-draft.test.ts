@@ -192,7 +192,9 @@ describe('the draft a first build shows', () => {
     const built: unknown[] = [];
     const session = createSession({
       resolveProvider: (async (plan: GenerationPlan, ...rest: unknown[]) => {
-        built.push(rest[rest.length - 1]);
+        // The gallery style, after the plan's eleven other arguments and
+        // before the reference screenshots (D251).
+        built.push(rest[11]);
         return new FakeModelProvider([plan]);
       }) as never,
       requestMockupsImpl: ((options: MockupRunOptions) =>

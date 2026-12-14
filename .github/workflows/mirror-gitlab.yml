@@ -1,0 +1,56 @@
+name: Mirror to GitLab
+
+# After every merge to main, pushes main to
+# gitlab.com/ChrisBrock/vibld-internal, the backup copy (D312). GitHub is
+# the source of truth; nothing is ever merged on GitLab.
+#
+# Needs one secret, GITLAB_MIRROR_TOKEN: a GitLab project access token on
+# ChrisBrock/vibld-internal with the Maintainer role and write_repository
+# scope. GitLab's main must allow force pushes, because the copy restored in
+# November has different commit SHAs from GitHub's history. Without the
+# secret the job says so and stops.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# The newest main is the only one worth pushing.
+concurrency:
+  group: mirror-gitlab
+  cancel-in-progress: true
+
+jobs:
+  mirror:
+    # A manual run from another branch must not replace GitLab's main.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check the token
+        env:
+          GITLAB_MIRROR_TOKEN: ${{ secrets.GITLAB_MIRROR_TOKEN }}
+        run: |
+          if [ -z "$GITLAB_MIRROR_TOKEN" ]; then
+            echo "::error::GITLAB_MIRROR_TOKEN is not set, so GitLab was not updated."
+            exit 1
+          fi
+
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          # A shallow clone cannot be pushed to a repository that lacks its
+          # history.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Push main to GitLab
+        env:
+          GITLAB_MIRROR_TOKEN: ${{ secrets.GITLAB_MIRROR_TOKEN }}
+        run: |
+          git push --force \
+            "https://oauth2:${GITLAB_MIRROR_TOKEN}@gitlab.com/ChrisBrock/vibld-internal.git" \
+            "HEAD:refs/heads/main"

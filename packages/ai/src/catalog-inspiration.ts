@@ -16,6 +16,7 @@
  */
 import type { DesignTemplateName } from './design-template-index.ts';
 import type { DesignTemplate } from './design-templates.ts';
+import { TELL_CORRECTIONS, designFixes } from './catalog-curation.ts';
 
 /** How many directions a request is offered. */
 export const INSPIRATION_LIMIT = 3;
@@ -33,6 +34,16 @@ export interface CatalogInspiration {
   type: readonly { family: string; role: string; use: string }[];
   typeWhy: string;
   palette: readonly { role: string; hex: string }[];
+  /** Catalog corrections that override the layout and interactions (D254). */
+  corrections?: readonly string[];
+  /** The image the design was made around, where it has one (D264). */
+  heroImage?: {
+    url: string;
+    srcset: string;
+    width: number;
+    height: number;
+    alt: string;
+  };
 }
 
 export const STOP_WORDS = new Set([
@@ -322,6 +333,16 @@ export function inspirationOf(template: DesignTemplate): CatalogInspiration {
     type: style.typeSet.map(({ family, role, use }) => ({ family, role, use })),
     typeWhy: style.typeWhy,
     palette: style.palette.map(({ role, hex }) => ({ role, hex })),
+    corrections: designFixes(template.id).map((tell) => TELL_CORRECTIONS[tell]),
+    ...(template.hero && {
+      heroImage: {
+        url: template.hero.image.url,
+        srcset: template.hero.image.srcset,
+        width: template.hero.image.width,
+        height: template.hero.image.height,
+        alt: template.hero.image.alt,
+      },
+    }),
   };
 }
 
@@ -330,6 +351,11 @@ function direction(entry: CatalogInspiration, position: number): string {
     `${position}. ${entry.name}: ${entry.summary}`,
     `Mood: ${entry.mood}`,
     `Imagery: ${entry.imagery}`,
+    ...(entry.heroImage
+      ? [
+          `Hero image: vibld made this image for the design. If this direction is chosen, use it by its absolute URL ${entry.heroImage.url} (${entry.heroImage.width} by ${entry.heroImage.height}), with \`srcset="${entry.heroImage.srcset}"\` and alt text "${entry.heroImage.alt}", unless the person has uploaded a hero image of their own.`,
+        ]
+      : []),
     `Spacing: ${entry.spacing}`,
     `Type: ${entry.type
       .map((face) => `${face.family} (${face.role}: ${face.use})`)
@@ -341,6 +367,11 @@ function direction(entry: CatalogInspiration, position: number): string {
   ];
   if (entry.interactions.length > 0) {
     lines.push(`Interactions: ${entry.interactions.join('; ')}`);
+  }
+  if (entry.corrections && entry.corrections.length > 0) {
+    lines.push(
+      `Corrections, which override the layout and interactions: ${entry.corrections.join(' ')}`,
+    );
   }
   return lines.join('\n');
 }

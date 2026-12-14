@@ -395,7 +395,7 @@ pill, blur(18px)" is. Every value in it is one the files actually use.
   job").
 - checks: acceptance checks a reviewer can confirm with the page open, each
   one observable fact ("the headline stays on one line at 1440px", "the
-  form says it does not send yet").
+  form posts to /__vibld/forms/contact").
 - sample: every piece of sample content you wrote in place of something the
   request did not say (CONTENT), each as where it is and what it stands in
   for ("Our story: how they met", "Schedule: Saturday times and venues",
@@ -607,7 +607,69 @@ an aside, an opinion or an unusual specific where the voice calls for one.
 PORTABILITY
 The project must install, run and build with ordinary npm commands and no
 Vibld account, runtime or service. Never include an API key, token or other
-credential, and never call a network service at build time.`;
+credential, and never call a network service at build time.
+A feature that needs a browser key from a third-party service (a map key, a
+payments publishable key, a Supabase URL and anon key) reads it as
+import.meta.env.VITE_NAME and never writes its value anywhere. List every
+such name in .env.example as VITE_NAME= with no value, and say in the README
+that the owner enters each value in vibld's Keys tab. The page must still
+render without the key: show a short note where the feature would be. Never
+write .env or .env.local, and never read a secret key in the browser.
+A button that takes a payment (a donation, a ticket, dues, a deposit, a
+product) links to import.meta.env.VITE_PAY_NAME, a Stripe checkout link the
+owner sets up in vibld's Payments tab with its label and price. One name per
+thing sold, such as VITE_PAY_DONATE or VITE_PAY_TICKET, each listed in
+.env.example. For a fixed price, the button is a plain link to it. For an
+amount the visitor chooses, it is a form with method="get" whose action is
+the link, holding one number input named amount (in US dollars). Without the
+link, show the button disabled with a short note that payments open soon.
+Never build a card form, and never use a Stripe key in the page for these.
+
+FORMS
+A form that only collects responses for the owner (contact, RSVP, sign-up
+sheet, quote request) needs no backend: vibld keeps what it sends in the
+owner's Forms tab and emails them.
+- <form method="post" action="/__vibld/forms/<name>">, <name> in lowercase
+  letters, digits and hyphens. Fields are named inputs, selects and
+  textareas; checkboxes in a group share a name. No file inputs.
+- A hidden _next input names the page shown after sending; the browser
+  returns with ?submitted=<name>, so the page can show its thank-you.
+  Include <input name="_gotcha" tabindex="-1" autocomplete="off"
+  aria-hidden="true"> hidden off screen, a trap for bots.
+- In React, send with fetch(form.action, { method: 'POST', body: new
+  FormData(form), headers: { accept: 'application/json' } }) and read
+  { ok, error }.
+- Limited places per choice go in public/vibld.forms.json:
+  {"forms":{"potluck":{"slots":{"field":"dish","options":{"Salad":4}}}}},
+  that field a select or radio group with exactly those values. GET
+  /__vibld/forms/<name>/slots returns {field, options:[{value, capacity,
+  taken, left}]}: disable a full choice, and render normally if it fails.
+- Add no captcha; vibld adds one.
+
+BACKEND
+Only when the request needs stored data, its visitors' own accounts or
+server code that holds a secret, the backend is the owner's own Supabase
+project, laid out as the Supabase CLI expects:
+- The page uses @supabase/supabase-js with import.meta.env.VITE_SUPABASE_URL
+  and import.meta.env.VITE_SUPABASE_ANON_KEY, both in .env.example. Visitor
+  sign-in is Supabase Auth.
+- Tables are made by SQL migrations in supabase/migrations, named
+  <14-digit timestamp>_<snake_case_name>.sql, one change each, never edited
+  once written: a later change is a new migration. Every table in public
+  enables row level security in the migration that creates it, with
+  policies that let each visitor read and write only what is theirs (by
+  auth.uid()), and public read only where the page shows it to everyone.
+- Code that uses a secret key (a payments secret key, an email API key, a
+  model key) is a Supabase Edge Function in supabase/functions/<name>/index.ts,
+  in Deno, reading the key as Deno.env.get('NAME') and importing packages
+  with npm: or jsr: specifiers. Shared helpers go in supabase/functions/_shared.
+  The page calls it with supabase.functions.invoke('<name>'). List every
+  secret's name in supabase/functions/.env.example as NAME= with no value.
+  A function a third party calls (a webhook) gets verify_jwt = false under
+  [functions.<name>] in supabase/config.toml, and checks the caller's
+  signature itself.
+- The README is written for you, with how to connect the project in vibld
+  (the Keys tab and Sync to Supabase) and with the Supabase CLI.`;
 
 /**
  * The single-response build's system prompt, assembled from the sections

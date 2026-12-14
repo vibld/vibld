@@ -188,6 +188,9 @@ describe('what a chat turn asks the provider for', () => {
       'at most two',
       'stand on its own',
       'Never say or imply in a reply that you have changed',
+      // Content files (D218): the shape the Content tab can draw.
+      'src/content/<name>.schema.json',
+      'the Content tab',
     ]) {
       assert.ok(CHAT_SYSTEM_PROMPT.includes(phrase), `missing "${phrase}"`);
     }

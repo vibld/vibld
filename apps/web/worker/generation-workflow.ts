@@ -46,6 +46,7 @@ import type {
 import type { RunPhase } from '../src/generation/run-phase.ts';
 import type { CheckVerdict } from '../src/generation/build-check.ts';
 import { autoReloadFor } from './auto-reload-run.ts';
+import { deleteReferenceImages } from './reference-images.ts';
 
 export type { WorkflowParams } from './generation-run.ts';
 
@@ -222,6 +223,7 @@ export class GenerationWorkflow extends WorkflowEntrypoint<
               // charges a stopped run is read from here (D65).
               ...(channel ? { meter: channel } : {}),
               palette: referencePalette,
+              referenceBucket: this.env.PROJECT_CONTENT,
             },
             params,
             (name, call) =>
@@ -359,6 +361,29 @@ export class GenerationWorkflow extends WorkflowEntrypoint<
       );
 
     const generation = isBoundedRun(params) ? await bounded() : await legacy();
+
+    // The reference screenshots (D251) are not kept past the model steps
+    // that read them. Never a failure of the run: one left behind is swept
+    // a day after it was uploaded (`sweepReferenceImages`).
+    if (params.referenceImages?.length) {
+      await step
+        .do(
+          'drop-references',
+          {
+            retries: { limit: 2, delay: '5 seconds', backoff: 'exponential' },
+            timeout: '30 seconds',
+          },
+          () =>
+            deleteReferenceImages(
+              this.env.PROJECT_CONTENT,
+              params.userId,
+              params.referenceImages!,
+            ),
+        )
+        .catch((error: unknown) => {
+          console.error('could not delete reference screenshots', error);
+        });
+    }
 
     const costMicroUsd = await step.do(
       'settle-budget',

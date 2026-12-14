@@ -21,6 +21,7 @@ import type {
 } from './custom-domain.ts';
 import type { Tier } from './entitlement.ts';
 import type { PrincipalDenied, PrincipalGranted } from './principal.ts';
+import { EventPassStore } from './event-pass.ts';
 import { ProjectStore } from './project-store.ts';
 import { checkRequestOrigin, isProjectId } from './request-guard.ts';
 
@@ -184,9 +185,17 @@ export async function handleProjectDomain(
   );
   const existing = await domains.forProject(projectId);
 
+  // A project with an Event pass in force may have its own domain on any
+  // plan (D297).
+  const passed = async () =>
+    (await new EventPassStore(env.DB!).forProject(
+      projectId,
+      (deps.now ?? (() => new Date()))().toISOString(),
+    )) !== null;
+
   if (method === 'GET') {
     const tier = await deps.tierOf(userId);
-    const eligible = tier === null || tier !== 'free';
+    const eligible = tier === null || tier !== 'free' || (await passed());
     if (!existing) {
       return json({ configured: true, eligible, target, domain: null });
     }
@@ -234,10 +243,11 @@ export async function handleProjectDomain(
 
   // POST: connect one.
   const tier = await deps.tierOf(userId);
-  if (tier === 'free') {
+  if (tier === 'free' && !(await passed())) {
     return json(
       {
-        error: 'Custom domains come with the Build and Ship plans.',
+        error:
+          'Custom domains come with the Build and Ship plans, and with an Event pass.',
         code: PAID_PLAN_CODE,
       },
       402,
@@ -392,8 +402,8 @@ export const DOMAINS_CHECKED_PER_NIGHT = 300;
  * Disconnect the domains of accounts whose plan no longer has them (D189,
  * Chris on the decision card, 2026-10-10): a subscription that ended or
  * stopped being paid, or a gift that ran out. Connecting is refused on
- * Free; this is the same rule for a domain connected before the plan
- * ended. The vibld address keeps working, and resubscribing lets the
+ * Free, and its project has no Event pass in force (D297); this is the
+ * same rule for a domain connected before the plan or the pass ended. The vibld address keeps working, and resubscribing lets the
  * owner connect it again. And any domain whose project is gone, left by
  * a deletion whose own removal failed at Cloudflare, whatever the plan.
  *
@@ -424,9 +434,16 @@ export async function sweepLapsedDomains(
     deps.fetchImpl,
   );
   const now = (deps.now ?? (() => new Date()))().toISOString();
+  // A project's Event pass keeps its domain on any plan until it ends
+  // (D297); the night after, it goes as a lapsed plan's does.
+  const passes = new EventPassStore(env.DB);
   for (const row of await domains.dueForCheck(limit)) {
     outcome.checked += 1;
-    if (!row.orphaned && (await deps.tierOf(row.userId)) !== 'free') {
+    if (
+      !row.orphaned &&
+      ((await deps.tierOf(row.userId)) !== 'free' ||
+        (await passes.forProject(row.projectId, now)) !== null)
+    ) {
       // A kept domain the site's pages name as canonical (D194) is asked
       // whether it still works, so one whose DNS lapsed stops being named
       // even if its owner never opens the settings again. The same one

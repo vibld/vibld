@@ -55,6 +55,22 @@
       "namespace_id": "1016",
       "simple": { "limit": 6, "period": 60 },
     },
+    // Password tries on an invite-only site (D295, worker/access.ts), keyed
+    // on the site and the visitor's address, so one guest's typos do not
+    // lock the others out.
+    {
+      "name": "SITE_ACCESS_ATTEMPTS",
+      "namespace_id": "1017",
+      "simple": { "limit": 10, "period": 60 },
+    },
+    // Form responses (D281, worker/forms.ts), keyed on the site and the
+    // visitor's address: 10 a minute is a family signing up together, not
+    // a script filling an owner's inbox.
+    {
+      "name": "FORM_SUBMIT_BURST",
+      "namespace_id": "1018",
+      "simple": { "limit": 10, "period": 60 },
+    },
   ],
 
   // Renders started for every site together, 30 a minute, counted by one
@@ -71,4 +87,10 @@
 
   // PUBLISH_INTERNAL_SECRET is a Worker secret, set out of band -- see
   // internal-auth.ts / README.md.
+  //
+  // Turnstile for forms on published sites (D281, worker/forms.ts) is on
+  // when both FORMS_TURNSTILE_SITE_KEY and FORMS_TURNSTILE_SECRET_KEY are
+  // set. Both are Worker secrets synced by deploy-publish.yml from the
+  // GitHub secrets of the same names; the site key is public, but keeping
+  // it beside its secret means one is never deployed without the other.
 }

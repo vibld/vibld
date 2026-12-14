@@ -200,6 +200,7 @@ export function createAnthropicPlanClient(
       const strict = output.strict !== false;
       const instruction = strict ? '' : output.instruction;
       const prefix = request.cachePrefix ?? '';
+      const images = request.images ?? [];
       request.onPromptChars?.(
         request.system.length +
           instruction.length +
@@ -276,16 +277,32 @@ export function createAnthropicPlanClient(
           messages: [
             {
               role: 'user',
-              content: prefix
-                ? [
-                    {
-                      type: 'text',
-                      text: prefix,
-                      cache_control: { type: 'ephemeral' },
-                    },
-                    { type: 'text', text: request.prompt },
-                  ]
-                : request.prompt,
+              // Reference screenshots go first (D251), as the Messages API
+              // recommends, then the text. With no images and no prefix
+              // the message is the plain string it always was.
+              content:
+                prefix || images.length > 0
+                  ? [
+                      ...images.map((image) => ({
+                        type: 'image' as const,
+                        source: {
+                          type: 'base64' as const,
+                          media_type: image.mediaType,
+                          data: image.data,
+                        },
+                      })),
+                      ...(prefix
+                        ? [
+                            {
+                              type: 'text' as const,
+                              text: prefix,
+                              cache_control: { type: 'ephemeral' as const },
+                            },
+                          ]
+                        : []),
+                      { type: 'text' as const, text: request.prompt },
+                    ]
+                  : request.prompt,
             },
           ],
         },

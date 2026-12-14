@@ -10,6 +10,7 @@ import {
   templateSubcategories,
 } from '@vibld/ai/design-categories';
 
+import { FIGURE_TEMPLATES } from './figures';
 import type { TemplateCard, TypeStyle } from './routes/templates';
 import { STYLE_BATCH, STYLE_CARD_CHUNK } from './style-cards';
 
@@ -30,6 +31,9 @@ const GENERIC: Record<TypeStyle, string> = {
 };
 
 /** WCAG relative luminance of a hex colour, 0 (black) to 1 (white). */
+/** The batch filter's name for the figure templates (app/figures.ts). */
+const FIGURE_BATCH = 'figures';
+
 function luminance(hex: string): number {
   const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
   if (!m) return 1;
@@ -58,7 +62,15 @@ async function readCatalog() {
   const styleOf = (family: string): TypeStyle =>
     TYPE_STYLE[TEMPLATE_FONTS[family]?.category ?? ''] ?? 'sans';
   const genericOf = (family: string) => GENERIC[styleOf(family)];
-  const cards = listedDesignTemplates().map((t, order): TemplateCard => {
+  // The Cinematic series leads "Recommended" and the first page (D258).
+  const designs = listedDesignTemplates();
+  const leading = (t: (typeof designs)[number]) =>
+    t.batch === 'cinematic-hero' ? 0 : 1;
+  const ordered = designs
+    .map((t, i) => ({ t, i }))
+    .sort((a, b) => leading(a.t) - leading(b.t) || a.i - b.i)
+    .map(({ t }) => t);
+  const cards = ordered.map((t, order): TemplateCard => {
     const display =
       t.style.typeSet.find((f) => f.role === 'display')?.family ??
       t.style.tokens.typography.headingFont;
@@ -97,7 +109,11 @@ async function readCatalog() {
   // gallery.
   const { styleGalleryCatalog } = await import('./style-gallery.server');
   const { styleTemplate } = await import('./template-preview');
-  for (const [i, entry] of styleGalleryCatalog().entries.entries()) {
+  const { hiddenStyle } = await import('@vibld/ai/catalog-curation');
+  const listed = styleGalleryCatalog().entries.filter(
+    (entry) => !hiddenStyle(entry.id),
+  );
+  for (const [i, entry] of listed.entries()) {
     // The prerender's preview server runs on this thread: drawing every
     // preview in one go held it long enough for a page request's
     // connection to time out in CI, so it gets a turn every 50 cards.
@@ -136,6 +152,37 @@ async function readCatalog() {
       preview: previewSpec(styleTemplate(entry), genericOf),
     });
   }
+  // The figure templates (D247), each a website under its subcategory,
+  // shown by a screenshot of the figure: there is no design to draw.
+  for (const figure of FIGURE_TEMPLATES) {
+    cards.push({
+      id: figure.slug,
+      href: `/templates/${figure.slug}`,
+      name: figure.name,
+      summary: figure.summary,
+      kind: 'site',
+      group: 'websites',
+      subcategories: [figure.subcategory],
+      category: figure.subcategory,
+      complexity: 'simple',
+      format: 'page',
+      batch: FIGURE_BATCH,
+      screenTypes: [],
+      addedOn: figure.addedOn,
+      order: cards.length,
+      tone: 'light',
+      typeStyle: 'mono',
+      // The figure page sets everything in the system's monospace.
+      faces: [
+        {
+          family: 'System monospace',
+          roles: ['display', 'body'],
+          css: 'ui-monospace, monospace',
+        },
+      ],
+      shot: figure.screenshot,
+    });
+  }
   const nameOf = new Map(DESIGN_TEMPLATES.map((t) => [t.id, t.name]));
   const mergedOf = (collection: 'examples' | 'templates') =>
     DESIGN_TEMPLATES.filter((t) => t.mergedInto?.collection === collection).map(
@@ -164,6 +211,7 @@ async function readCatalog() {
     batches: [
       ...Object.entries(DESIGN_BATCHES).map(([id, b]) => [id, b.name]),
       [STYLE_BATCH, 'Style gallery'],
+      [FIGURE_BATCH, 'Interactive figures'],
     ] as [string, string][],
     screenTypes: [...SCREEN_TYPES].sort(),
   };

@@ -10,6 +10,10 @@ import {
   isMonthlyPlanPrice,
   lookupKeyFor,
 } from './stripe-client.ts';
+import {
+  EVENT_PASS_CREDIT_USD_CENTS,
+  EVENT_PASS_PROJECT_METADATA_KEY,
+} from './event-pass.ts';
 
 /**
  * Stripe-hosted Checkout and Billing Portal (docs/decisions.md L12): card
@@ -101,7 +105,7 @@ export async function createCheckoutSession(
     customer,
     client_reference_id: userId,
     line_items: [{ price, quantity: 1 }],
-    mode: option.kind === 'topup' ? 'payment' : 'subscription',
+    mode: option.kind === 'subscription' ? 'subscription' : 'payment',
     success_url: urls.successUrl,
     cancel_url: urls.cancelUrl,
     ...(option.kind === 'topup'
@@ -110,9 +114,23 @@ export async function createCheckoutSession(
             [CREDIT_USD_CENTS_METADATA_KEY]: String(TOPUP_CREDIT_USD_CENTS),
           },
         }
-      : {
-          subscription_data: { metadata: { [USER_ID_METADATA_KEY]: userId } },
-        }),
+      : option.kind === 'event-pass'
+        ? {
+            // A top-up's credit, and the project the pass is for (D297).
+            // The webhook credits the first as any top-up and records the
+            // pass from the second (`billing-events.ts`).
+            metadata: {
+              [CREDIT_USD_CENTS_METADATA_KEY]: String(
+                EVENT_PASS_CREDIT_USD_CENTS,
+              ),
+              [EVENT_PASS_PROJECT_METADATA_KEY]: option.projectId,
+            },
+          }
+        : {
+            subscription_data: {
+              metadata: { [USER_ID_METADATA_KEY]: userId },
+            },
+          }),
   });
 
   // Asked again once the session exists. Auto-subscribe expires the open

@@ -37,6 +37,7 @@ import {
 } from './auto-reload.ts';
 import type { AutoReloadOutcome } from './auto-reload.ts';
 import { SUSPENDED_MESSAGE } from './spendable.ts';
+import { EventPassStore } from './event-pass.ts';
 import { topupKeyFor } from './reserve.ts';
 import type { UserBudget } from './budget.ts';
 
@@ -77,13 +78,24 @@ function parsePurchaseOption(
 ): PurchaseOption | { error: string } {
   if (typeof body !== 'object' || body === null)
     return { error: 'Body must be a JSON object.' };
-  const { tier, interval, topup } = body as {
+  const { tier, interval, topup, eventPass } = body as {
     tier?: unknown;
     interval?: unknown;
     topup?: unknown;
+    eventPass?: unknown;
   };
 
   if (topup === true) return { kind: 'topup' };
+  if (eventPass !== undefined) {
+    const projectId =
+      typeof eventPass === 'object' && eventPass !== null
+        ? (eventPass as { projectId?: unknown }).projectId
+        : undefined;
+    if (typeof projectId !== 'string' || projectId.length === 0) {
+      return { error: '"eventPass.projectId" is required.' };
+    }
+    return { kind: 'event-pass', projectId };
+  }
 
   if (tier !== 'build' && tier !== 'ship') {
     return {
@@ -97,7 +109,8 @@ function parsePurchaseOption(
 }
 
 /**
- * POST { tier, interval } or { topup: true } -> { url } to redirect the
+ * POST { tier, interval }, { topup: true } or { eventPass: { projectId } }
+ * -> { url } to redirect the
  * browser to. Authenticated the same way `/api/plan` is (ADR-0006): this
  * Worker verifies the caller's own Clerk session, never trusts a userId the
  * browser could supply itself.
@@ -128,6 +141,17 @@ export async function handleBillingCheckout(
 
   const option = parsePurchaseOption(body);
   if ('error' in option) return json({ error: option.error }, 400);
+  // A pass is for one of the buyer's own projects, which they can see:
+  // anything else answers as a project that does not exist.
+  if (
+    option.kind === 'event-pass' &&
+    !(await new EventPassStore(env.DB!).owns(
+      principal.userId,
+      option.projectId,
+    ))
+  ) {
+    return json({ error: 'Not found.' }, 404);
+  }
 
   try {
     const stripe = createStripeClient(env);

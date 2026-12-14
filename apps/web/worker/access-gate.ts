@@ -67,6 +67,9 @@ export const GATED_METHODS: Readonly<Record<string, readonly string[]>> = {
   // library and DELETE removes a file from it: a revoked account must still
   // be able to see what it uploaded and take it down.
   '/api/media': ['POST'],
+  // POST stores a screenshot for one build (D251): storage, and the start
+  // of a build an uninvited account cannot make.
+  '/api/reference-images': ['POST'],
   // POST makes a project, which is starting new work and storage an
   // uninvited account has no reason to hold. GET lists the caller's own,
   // which a revoked account must still be able to see: the projects are
@@ -90,6 +93,30 @@ export const GATED_METHODS: Readonly<Record<string, readonly string[]>> = {
   // DELETE on the share link is: a revoked owner must be able to stop their
   // own domain from serving.
   '/api/projects/:id/domain': ['POST'],
+  // POST moves a site's address onto this project (D238), which its next
+  // publish puts up there: a new public address for this project, and a
+  // takedown of the site it came from. Gated as publishing is.
+  '/api/projects/:id/site/move': ['POST'],
+  // POST stores a key for a project's code to read (D193): storage, and a
+  // value that goes into its previews and its published site. GET lists
+  // the names and DELETE removes one, and a revoked owner must still be
+  // able to see which keys their project holds and take them out.
+  '/api/projects/:id/keys': ['POST'],
+  // POST writes to the owner's own Supabase project: its tables, its
+  // secrets and its functions (D232). Nothing to read here, so nothing to
+  // keep open.
+  '/api/projects/:id/supabase/sync': ['POST'],
+  // Connect Supabase (D193): signing in to Supabase stores a grant to the
+  // owner's projects, and choosing one stores keys. Reading the list is
+  // the grant's use too, so neither method is left open; disconnecting is
+  // DELETE on the keys route, which is.
+  '/api/projects/:id/supabase/connect': ['GET', 'POST'],
+  '/api/projects/:id/supabase/projects': ['GET', 'POST'],
+  // POST adds a payment to a project's site (D282): a link that takes
+  // money, which an invite buys as checkout does. GET shows the account
+  // and the payments, and DELETE removes one, so a revoked owner can still
+  // see what their site charges for and stop it.
+  '/api/projects/:id/payments': ['POST'],
   // PUT writes files into a project's accepted code with no build (D190):
   // a new revision in storage, and the way an assistant edits a project,
   // which is new work as a build is, without the model. GET reads one of
@@ -133,6 +160,9 @@ export const GATED_PATHS: readonly string[] = [
   // also creates a Stripe customer, which is what `/api/billing/portal`
   // below relies on an uninvited account never having.
   '/api/billing/card',
+  // Creates a Stripe account for the caller to take visitor payments on
+  // (D282, D287), with vibld as its platform.
+  '/api/payments/connect',
 
   // Issues a referral code, which is a share link into a closed product.
   '/api/referral/status',
@@ -171,6 +201,11 @@ export const UNGATED_PATHS: Readonly<Record<string, string>> = {
   // the routes are, and whether the Worker is answering.
   '/api/openapi.json': 'the public description of these routes',
   '/api/health': 'a liveness check that touches nothing',
+  // A visitor on a published site paying its owner (D282). The visitor has
+  // no vibld account and resolves no principal; whether the site may take
+  // payments is the owner's standing, checked inside the handler (a site
+  // taken down or held, or an owner banned, takes none).
+  '/api/pay/:id': "a site's visitor paying its owner, with no vibld account",
   '/api/access/status': 'this is the endpoint that reports the refusal',
   // A readout of the caller's own balance. Hiding it would leave somebody
   // who was invited, spent, and then had access revoked with no way to see
@@ -247,6 +282,14 @@ export const UNGATED_PATHS: Readonly<Record<string, string>> = {
   // the same reason: a read of what the account made. Putting one of them
   // back on the web is `/api/publish`, which stays gated.
   '/api/projects/:id/publishes': "a read of the caller's own publish history",
+  // The responses visitors sent the caller's own site (D281): reading,
+  // exporting and deleting them, and switching the email off. Nothing is
+  // spent or made public, and a revoked owner must still be able to take
+  // their visitors' data out and remove it.
+  '/api/projects/:id/forms':
+    "the caller's own site's form responses, read, removed or not emailed",
+  '/api/projects/:id/forms/export':
+    "an export of the caller's own site's form responses",
   // A shared project, as the stranger its owner sent the link to sees it:
   // its name and its accepted code, read-only. Not gated, and not
   // authenticated either, which makes it the third entry here that
@@ -332,6 +375,9 @@ export const UNGATED_PATHS: Readonly<Record<string, string>> = {
   // GitHub redirects the browser here after an installation. It carries no
   // secret and grants nothing on its own; the write is behind /bind.
   '/api/github/callback': 'an unauthenticated redirect target, not a grant',
+  // Supabase redirects the browser here after signing in (D193). It does no
+  // work and grants nothing; the exchange is behind the gated connect route.
+  '/api/supabase/callback': 'an unauthenticated redirect target, not a grant',
   // GitHub's own POST, authenticated by an HMAC over the raw body and by
   // nothing else. There is no session to gate: the delivery is about a pull
   // request in a repository somebody already connected, and gating it would
@@ -419,6 +465,24 @@ export const PROJECT_FILES_ROUTE = '/api/projects/:id/files';
 export const PROJECT_PUBLISHES_ROUTE = '/api/projects/:id/publishes';
 /** A published site's own domain (D189, `domain-handlers.ts`). */
 export const PROJECT_DOMAIN_ROUTE = '/api/projects/:id/domain';
+/** Moving a site's address onto a project (D238, `site-move.ts`). */
+export const PROJECT_SITE_MOVE_ROUTE = '/api/projects/:id/site/move';
+/** A project's keys for third-party services (D193, `project-keys.ts`). */
+export const PROJECT_KEYS_ROUTE = '/api/projects/:id/keys';
+/** The responses to a published site's forms (D281, `site-forms.ts`). */
+export const PROJECT_FORMS_ROUTE = '/api/projects/:id/forms';
+export const PROJECT_FORMS_EXPORT_ROUTE = '/api/projects/:id/forms/export';
+/** Bringing the owner's Supabase project up to date (D232, `supabase-sync.ts`). */
+export const PROJECT_SUPABASE_SYNC_ROUTE = '/api/projects/:id/supabase/sync';
+/** Connect Supabase, and choosing a project (D193, `supabase-connect.ts`). */
+export const PROJECT_SUPABASE_CONNECT_ROUTE =
+  '/api/projects/:id/supabase/connect';
+export const PROJECT_SUPABASE_PROJECTS_ROUTE =
+  '/api/projects/:id/supabase/projects';
+/** A project's visitor payments (D282, `visitor-payments.ts`). */
+export const PROJECT_PAYMENTS_ROUTE = '/api/projects/:id/payments';
+/** One payment's link, by the payment's id (D282, `visitor-payments.ts`). */
+export const PAY_ROUTE = '/api/pay/:id';
 /**
  * A share link's routes carry its token rather than a project id, and are
  * named the same way for the same reason (`share-handlers.ts`).
@@ -437,6 +501,17 @@ const PROJECT_RESTORE = /^\/api\/projects\/([^/]+)\/checkpoints\/restore$/;
 const PROJECT_FILES = /^\/api\/projects\/([^/]+)\/files$/;
 const PROJECT_PUBLISHES = /^\/api\/projects\/([^/]+)\/publishes$/;
 const PROJECT_DOMAIN = /^\/api\/projects\/([^/]+)\/domain$/;
+const PROJECT_SITE_MOVE = /^\/api\/projects\/([^/]+)\/site\/move$/;
+const PROJECT_KEYS = /^\/api\/projects\/([^/]+)\/keys$/;
+const PROJECT_SUPABASE_SYNC = /^\/api\/projects\/([^/]+)\/supabase\/sync$/;
+const PROJECT_FORMS = /^\/api\/projects\/([^/]+)\/forms$/;
+const PROJECT_FORMS_EXPORT = /^\/api\/projects\/([^/]+)\/forms\/export$/;
+const PROJECT_SUPABASE_CONNECT =
+  /^\/api\/projects\/([^/]+)\/supabase\/connect$/;
+const PROJECT_SUPABASE_PROJECTS =
+  /^\/api\/projects\/([^/]+)\/supabase\/projects$/;
+const PROJECT_PAYMENTS = /^\/api\/projects\/([^/]+)\/payments$/;
+const PAY = /^\/api\/pay\/([^/]+)$/;
 const SHARE_VIEW = /^\/api\/share\/([^/]+)$/;
 const SHARE_PREVIEW = /^\/api\/share\/([^/]+)\/preview$/;
 const SHARE_REMIX = /^\/api\/share\/([^/]+)\/remix$/;
@@ -450,6 +525,19 @@ export function routeKeyFor(pathname: string): string {
   if (PROJECT_FILES.test(pathname)) return PROJECT_FILES_ROUTE;
   if (PROJECT_PUBLISHES.test(pathname)) return PROJECT_PUBLISHES_ROUTE;
   if (PROJECT_DOMAIN.test(pathname)) return PROJECT_DOMAIN_ROUTE;
+  if (PROJECT_SITE_MOVE.test(pathname)) return PROJECT_SITE_MOVE_ROUTE;
+  if (PROJECT_KEYS.test(pathname)) return PROJECT_KEYS_ROUTE;
+  if (PROJECT_SUPABASE_SYNC.test(pathname)) return PROJECT_SUPABASE_SYNC_ROUTE;
+  if (PROJECT_FORMS.test(pathname)) return PROJECT_FORMS_ROUTE;
+  if (PROJECT_FORMS_EXPORT.test(pathname)) return PROJECT_FORMS_EXPORT_ROUTE;
+  if (PROJECT_SUPABASE_CONNECT.test(pathname)) {
+    return PROJECT_SUPABASE_CONNECT_ROUTE;
+  }
+  if (PROJECT_SUPABASE_PROJECTS.test(pathname)) {
+    return PROJECT_SUPABASE_PROJECTS_ROUTE;
+  }
+  if (PROJECT_PAYMENTS.test(pathname)) return PROJECT_PAYMENTS_ROUTE;
+  if (PAY.test(pathname)) return PAY_ROUTE;
   if (PROJECT_ITEM.test(pathname)) return PROJECT_ITEM_ROUTE;
   if (SHARE_PREVIEW.test(pathname)) return SHARE_PREVIEW_ROUTE;
   if (SHARE_REMIX.test(pathname)) return SHARE_REMIX_ROUTE;
@@ -477,6 +565,14 @@ export function projectIdInPath(pathname: string): string | null {
       PROJECT_FILES.exec(pathname) ??
       PROJECT_PUBLISHES.exec(pathname) ??
       PROJECT_DOMAIN.exec(pathname) ??
+      PROJECT_SITE_MOVE.exec(pathname) ??
+      PROJECT_KEYS.exec(pathname) ??
+      PROJECT_SUPABASE_SYNC.exec(pathname) ??
+      PROJECT_FORMS.exec(pathname) ??
+      PROJECT_FORMS_EXPORT.exec(pathname) ??
+      PROJECT_SUPABASE_CONNECT.exec(pathname) ??
+      PROJECT_SUPABASE_PROJECTS.exec(pathname) ??
+      PROJECT_PAYMENTS.exec(pathname) ??
       PROJECT_ITEM.exec(pathname),
   );
 }
@@ -488,6 +584,11 @@ export function shareTokenInPath(pathname: string): string | null {
       SHARE_REMIX.exec(pathname) ??
       SHARE_VIEW.exec(pathname),
   );
+}
+
+/** The id in a payment link's path, still to be checked for shape. */
+export function payItemIdInPath(pathname: string): string | null {
+  return segment(PAY.exec(pathname));
 }
 
 /** The id in a run route's path, still to be checked for shape. */

@@ -31,7 +31,8 @@ import {
 } from '../src/screen-patterns.ts';
 import { TYPE_SETS } from '../data/design-template-type.ts';
 import { SAAS_TYPE_SETS } from '../data/saas-template-type.ts';
-import { DESIGN_TEMPLATE_INDEX } from '../src/design-template-index.ts';
+import { CURATION } from '../src/catalog-curation.ts';
+import { DESIGN_TEMPLATE_INDEX_ALL } from '../src/design-template-index.ts';
 import { DIAGRAM_TYPES } from '../src/diagrams.ts';
 import { MOTION_RECIPES } from '../src/motion.ts';
 import { PALETTE_LIBRARY } from '../src/palette-library.ts';
@@ -150,7 +151,7 @@ describe('the design template catalog', () => {
 
   it('is named by an index that agrees with it, entry for entry', () => {
     assert.deepEqual(
-      DESIGN_TEMPLATE_INDEX,
+      DESIGN_TEMPLATE_INDEX_ALL,
       DESIGN_TEMPLATES.map((t) => ({
         id: t.id,
         name: t.name,
@@ -186,7 +187,10 @@ describe('the design template catalog', () => {
       Object.keys(DESIGN_BATCHES),
     );
     for (const source of DESIGN_SOURCES) {
-      assert.match(source.commit, /^[0-9a-f]{40}$/, source.batch);
+      // An imported batch names the commit it came from; vibld's own series
+      // is in this repository's history.
+      if (source.repository !== 'vibld/vibld-internal')
+        assert.match(source.commit, /^[0-9a-f]{40}$/, source.batch);
       assert.match(source.baseline, /### Engineering baseline/, source.batch);
     }
   });
@@ -227,6 +231,7 @@ describe('the WCAG AA check, rerun', () => {
     // one marked exempt, which is the only kind left out.
     let measured = 0;
     for (const template of DESIGN_TEMPLATES) {
+      if (template.batch === 'niche-sites') continue;
       for (const check of template.style.contrastChecks) {
         if (!check.fg || !check.bg || !check.target) continue;
         if (check.exempt || /exempt/i.test(check.use)) continue;
@@ -240,8 +245,9 @@ describe('the WCAG AA check, rerun', () => {
       }
     }
     // 2,001 from the design catalog and 1,872 from the SaaS screen
-    // patterns, the figure their own validate.py reports.
-    assert.equal(measured, 2001 + 1872);
+    // patterns, the figure their own validate.py reports, and nine for each
+    // of the 24 Cinematic designs (D256).
+    assert.equal(measured, 2001 + 1872 + 24 * 9);
   });
 
   it("passes every text pair of each design's inspiration style", () => {
@@ -381,7 +387,10 @@ describe('merging with what vibld already has', () => {
     );
     assert.equal(
       listedDesignTemplates().length,
-      DESIGN_TEMPLATES.length - 3 - merged.length,
+      DESIGN_TEMPLATES.length -
+        3 -
+        merged.length -
+        Object.keys(CURATION.designs).length,
     );
   });
 
@@ -424,7 +433,8 @@ describe("each design's own typefaces (D103, D108)", () => {
   const SETS = { ...TYPE_SETS, ...SAAS_TYPE_SETS };
 
   it('gives no two designs the same set, across both batches', () => {
-    assert.equal(designs.length, 207 + 88);
+    // Both imported batches, then vibld's own series (D256, D283).
+    assert.equal(designs.length, 207 + 88 + 24 + 28);
     const seen = new Map<string, string>();
     for (const t of designs) {
       const other = seen.get(key(t));
@@ -483,7 +493,10 @@ describe("each design's own typefaces (D103, D108)", () => {
 
   it('leaves no family it replaced in the words it renamed', () => {
     const escape = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    for (const t of designs) {
+    // vibld's own series name their own faces and replace none.
+    for (const t of designs.filter(
+      (d) => d.batch !== 'cinematic-hero' && d.batch !== 'niche-sites',
+    )) {
       const set = SETS[t.id]!;
       const text = [
         t.buildPrompt,

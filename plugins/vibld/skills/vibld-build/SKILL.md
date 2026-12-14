@@ -26,6 +26,8 @@ the files yourself.
 | `get_build_status` | Follow a build until it ends                                    |
 | `get_preview_url`  | Open the current code in a live preview                         |
 | `take_screenshot`  | See a page of the preview at desktop, tablet or phone width     |
+| `request_key`      | Get a link where the person enters a key the site reads         |
+| `sync_supabase`    | Bring the person's Supabase project up to date with the code    |
 
 ## Workflow
 
@@ -55,6 +57,33 @@ the files yourself.
    replaces any preview open in the builder.
 7. **On failure,** report what `get_build_status` said. Do not start the
    same build again without asking: each one is billed.
+
+## Keys for other services
+
+When the site needs a key from another service, call `request_key` with
+the project and the name the code reads, and give the person the link.
+They enter the value in vibld, so never ask them to paste it into the
+conversation.
+
+- A browser key (a map key, a payments publishable key, a Supabase URL and
+  anon key) is named `VITE_NAME`, and visitors can see it. Once it is
+  entered, call `get_preview_url` again for the preview and publish again
+  for the site.
+- A secret key (a payments secret key, an email API key) has any other
+  name, such as `STRIPE_SECRET_KEY`. Only a Supabase Edge Function in the
+  person's own Supabase project reads it. The project also needs
+  `VITE_SUPABASE_URL` and `SUPABASE_ACCESS_TOKEN` (their Supabase access
+  token). Once they are entered, call `sync_supabase`, which also runs the
+  project's migrations and deploys its functions. If it lists tables with
+  row level security off, fix them with a new migration and sync again.
+
+## Forms
+
+A contact form, RSVP or sign-up sheet needs no backend: a form posting to
+`/__vibld/forms/<name>` on the published site sends its responses to the
+project's Forms tab in the builder, which emails the person and exports CSV.
+Limits per choice for a sign-up sheet go in `public/vibld.forms.json`. A
+preview keeps nothing, so test a form on the published site.
 
 ## Small changes
 

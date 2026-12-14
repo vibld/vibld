@@ -1,3 +1,4 @@
+import { withCollectionIndexes } from '@vibld/core';
 import type { ProjectFile } from '@vibld/core';
 
 import {
@@ -7,6 +8,18 @@ import {
   isBackdropPath,
   isVibldWritten,
 } from './backdrops.ts';
+import { figureFiles, isFigurePath } from './figures.ts';
+import { i18nFiles, isI18nPath } from './languages.ts';
+import { isMarkdownPath, markdownFiles } from './markdown.ts';
+import { bookingEmbedFiles, isBookingEmbedPath } from './booking.ts';
+import { isLocalBusinessPath, localBusinessFiles } from './local-business.ts';
+import { isMenuPath, menuFiles } from './menus.ts';
+import { isQuotePath, quoteFiles } from './quotes.ts';
+import {
+  bookingNativeFiles,
+  isBookingNativePath,
+  withBookingMigrationOrder,
+} from './booking-native.ts';
 import { isScenePath, sceneFiles } from './scenes.ts';
 import { STYLE_TOKENS_MARKER, STYLE_TOKENS_PATH } from './style-gallery.ts';
 import {
@@ -69,8 +82,12 @@ export { STYLE_TOKENS_MARKER, STYLE_TOKENS_PATH };
 /**
  * Whether Vibld writes the file at `path` rather than the model: a scaffold
  * file, an animated background (`backdrops.ts`), a 3D scene (`scenes.ts`),
- * a shadcn/ui component (`ui-components.ts`, D206), or a gallery style's
- * tokens. A background, scene or component path in `owned` (see
+ * the language file (`languages.ts`, D210), a shadcn/ui component
+ * (`ui-components.ts`, D206), the booking and local business files
+ * (`booking.ts`, `local-business.ts`, `booking-native.ts`, D300), the
+ * menu files (`menus.ts`, D301), the quote component (`quotes.ts`, D304),
+ * or a gallery style's tokens. A
+ * background, scene, language or component path in `owned` (see
  * `ownedTemplatePaths`) is the project's own file, and the model's.
  */
 export function isTemplatedPath(
@@ -86,7 +103,19 @@ export function isTemplatedPath(
 
 /** A path Vibld writes only when a file imports it, and marks (`VIBLD_MARK`). */
 function isEffectOrComponentPath(path: string): boolean {
-  return isBackdropPath(path) || isScenePath(path) || isUiTemplatePath(path);
+  return (
+    isBackdropPath(path) ||
+    isScenePath(path) ||
+    isFigurePath(path) ||
+    isI18nPath(path) ||
+    isMarkdownPath(path) ||
+    isBookingEmbedPath(path) ||
+    isLocalBusinessPath(path) ||
+    isMenuPath(path) ||
+    isQuotePath(path) ||
+    isBookingNativePath(path) ||
+    isUiTemplatePath(path)
+  );
 }
 
 const NONE_OWNED: ReadonlySet<string> = new Set();
@@ -130,11 +159,15 @@ export function projectFileCount(files: readonly ProjectFile[]): number {
 
 /**
  * The most files `isVibldFile` can match in one project, one per reserved
- * path: the scaffold, the style tokens, every background, the stage and
- * every component. What a project may hold past its own limit.
+ * path: the scaffold, the style tokens, every background, the stage, the
+ * figure engine (D246), the language file, the Markdown file (D241), the
+ * booking and local business files (D300), the menu component and its QR
+ * encoder (D301), the native booking component, migration and email
+ * function (D300), the quote component (D304) and every component. What a project may hold past its
+ * own limit.
  */
 export const MAX_VIBLD_FILES =
-  SCAFFOLD_PATHS.length + 1 + BACKDROPS.length + 1 + UI_COMPONENTS.length;
+  SCAFFOLD_PATHS.length + 1 + BACKDROPS.length + 12 + UI_COMPONENTS.length;
 
 /** A package beyond the stack, as an outline declares it. */
 export interface ExtraDependency {
@@ -523,6 +556,34 @@ export function readme(
       '- `DESIGN.md`: the design this project is built to, with the exact values.',
     );
   }
+  const backend = has((path) => path.startsWith('supabase/'))
+    ? `
+## Backend
+
+The data, sign-in and server code run on a Supabase project of your own:
+the tables and their access rules in \`supabase/migrations/\`, and the
+functions that use secret keys in \`supabase/functions/\`, whose
+\`.env.example\` lists each secret's name.
+
+In vibld, enter VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY,
+SUPABASE_ACCESS_TOKEN and each secret in the Keys tab, then press Sync to
+Supabase: it sets the secrets, runs the new migrations and deploys the
+functions.
+
+Without vibld, with the Supabase CLI, after putting the secrets'
+values in \`supabase/functions/.env\`:
+
+\`\`\`bash
+supabase link --project-ref <your project ref>
+supabase db push
+supabase secrets set --env-file supabase/functions/.env
+supabase functions deploy
+\`\`\`
+
+Put VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in \`.env.local\` for
+\`npm run dev\`.
+`
+    : '';
   const heading = oneLine(title, 80);
   return `# ${heading}
 
@@ -559,7 +620,7 @@ build locally.
 ${Object.entries(PROJECT_SCRIPTS)
   .map(([name, command]) => `| \`npm run ${name}\` | \`${command}\` |`)
   .join('\n')}
-${layout.length > 0 ? `\n## Where things are\n\n${layout.join('\n')}\n` : ''}`;
+${layout.length > 0 ? `\n## Where things are\n\n${layout.join('\n')}\n` : ''}${backend}`;
 }
 
 function sorted(record: Record<string, string>): Record<string, string> {
@@ -1123,10 +1184,15 @@ export function withScaffold(
 }
 
 function scaffolded(
-  files: readonly ProjectFile[],
+  written: readonly ProjectFile[],
   input: ScaffoldInput,
   followUp: boolean,
 ): ProjectFile[] {
+  // A Markdown collection's module (D241) is read from its records, and
+  // imports the Markdown file, so it is written before that is looked for.
+  // The booking migration's data migration may move to a later version
+  // first, so that the booking migration has room just before it.
+  const files = withBookingMigrationOrder(withCollectionIndexes(written));
   if (!followUp) {
     const own = files.filter(
       (file) =>
@@ -1137,6 +1203,14 @@ function scaffolded(
       ...own,
       ...backdropFiles(own),
       ...sceneFiles(own),
+      ...figureFiles(own),
+      ...i18nFiles(own),
+      ...markdownFiles(own),
+      ...bookingEmbedFiles(own),
+      ...localBusinessFiles(own),
+      ...menuFiles(own),
+      ...quoteFiles(own),
+      ...bookingNativeFiles(own),
       ...uiComponentFiles(own),
     ];
     return [...withBackdrops, ...scaffoldFiles(input, withBackdrops)];
@@ -1145,6 +1219,14 @@ function scaffolded(
   const effects = [
     ...backdropFiles(files),
     ...sceneFiles(files),
+    ...figureFiles(files),
+    ...i18nFiles(files),
+    ...markdownFiles(files),
+    ...bookingEmbedFiles(files),
+    ...localBusinessFiles(files),
+    ...menuFiles(files),
+    ...quoteFiles(files),
+    ...bookingNativeFiles(files),
     ...uiComponentFiles(files),
   ].filter((file) => !present.has(file.path));
   // A package.json written here (the project lost its own) reads the

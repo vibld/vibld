@@ -1,5 +1,14 @@
+import { contentProblems } from '@vibld/core';
 import { isBackdropPath, isVibldWritten } from './backdrops.ts';
+import { isI18nPath } from './languages.ts';
+import { isMarkdownPath } from './markdown.ts';
+import { isBookingEmbedPath } from './booking.ts';
+import { isLocalBusinessPath } from './local-business.ts';
+import { isMenuPath } from './menus.ts';
+import { isQuotePath } from './quotes.ts';
+import { isBookingNativePath } from './booking-native.ts';
 import { isScenePath } from './scenes.ts';
+import { isFigurePath } from './figures.ts';
 import { isUiTemplatePath } from './ui-components.ts';
 import { blockTracker, compareLayers, oklchToRgb } from './contrast.ts';
 import { DESIGN_MD_PATH, readDesignSpec } from './design-spec.ts';
@@ -1122,7 +1131,7 @@ function directImports(
 }
 
 /** A path with `./` and `../` segments resolved. */
-function normalizePath(path: string): string {
+export function normalizePath(path: string): string {
   const parts: string[] = [];
   for (const part of path.split('/')) {
     if (part === '' || part === '.') continue;
@@ -4155,6 +4164,14 @@ export function canvasFindings(
       !/\.[cm]?[jt]sx?$/.test(file.path) ||
       ((isBackdropPath(file.path) ||
         isScenePath(file.path) ||
+        isFigurePath(file.path) ||
+        isI18nPath(file.path) ||
+        isMarkdownPath(file.path) ||
+        isBookingEmbedPath(file.path) ||
+        isLocalBusinessPath(file.path) ||
+        isMenuPath(file.path) ||
+        isQuotePath(file.path) ||
+        isBookingNativePath(file.path) ||
         isUiTemplatePath(file.path)) &&
         isVibldWritten(file.content))
     ) {
@@ -8328,7 +8345,7 @@ function splitEntry(entry: string): [string, string | undefined] {
 }
 
 /** The project source file `specifier` names, imported from `from`. */
-function resolveModule(
+export function resolveModule(
   sources: ProjectFileLike[],
   from: string,
   specifier: string,
@@ -8337,13 +8354,14 @@ function resolveModule(
   if (!/^\.{1,2}\//.test(specifier)) {
     // A project alias, `@/components/card`: each place it may point, in
     // the order the project lists them. A package resolves to nothing.
-    for (const [prefix, targets] of aliases) {
-      if (!specifier.startsWith(prefix)) continue;
-      for (const target of targets) {
+    for (const alias of aliases) {
+      const rest = aliasRest(alias, specifier);
+      if (rest === undefined) continue;
+      for (const target of alias[1]) {
         const found = resolveModule(
           sources,
           '',
-          `./${normalizePath(`${target}/${specifier.slice(prefix.length)}`)}`,
+          `./${normalizePath(`${target}/${rest}`)}`,
         );
         if (found) return found;
       }
@@ -8367,16 +8385,140 @@ function resolveModule(
   );
 }
 
-/** An import prefix and the project directories it stands for. */
-type Alias = [prefix: string, targets: string[]];
+// A quoted path inside an alias value: `'/src'`, `path.resolve(__dirname,
+// './src')`, `new URL('./src', import.meta.url)`.
+const ALIAS_PATH = /["'](?:\.?\/)?([\w./-]+?)\/?["']/;
+
+// The forms an alias replacement takes when it names one directory, its
+// string written `""` and spaces removed: `'/src'`,
+// `path.resolve(__dirname, './src')`, `fileURLToPath(new URL('./src',
+// import.meta.url))`.
+const ALIAS_FORMS = [
+  /^""$/,
+  /^(?:path\.)?(?:resolve|join)\((?:(?:__dirname|import\.meta\.dirname|process\.cwd\(\)),)?""\)$/,
+  /^(?:fileURLToPath\()?newURL\("",import\.meta\.url\)(?:\.pathname)?\)?$/,
+];
+
+/**
+ * The directory an alias replacement names, when it names exactly one in
+ * a form above. Anything else (`process.env.SRC ?? '/src'`,
+ * `'/src' + flavor`, `path.join(base, 'src')`) may point elsewhere, so it
+ * names none that can be trusted.
+ */
+function aliasTarget(expression: string): string | undefined {
+  const outside = expression
+    .replace(/(["'`])(?:\\.|(?!\1)[^\\])*\1/g, '""')
+    .replace(/\s+/g, '')
+    .replace(/,(?=\))/g, '')
+    // What follows in `{ find, replacement, customResolver }`.
+    .replace(/,(?:[\w$]+:[\s\S]*)?$/, '');
+  if (!ALIAS_FORMS.some((form) => form.test(outside))) return undefined;
+  return ALIAS_PATH.exec(expression)?.[1];
+}
+
+/**
+ * `resolve.alias` in a Vite config: each `[find, directory, match]`. A
+ * plain `find` names itself or a path under it; a RegExp one anchored at
+ * the start (`/^~\//`) is a prefix, or the whole name with `$`.
+ */
+function viteAliasEntries(config: string): Alias[] {
+  const entries: Alias[] = [];
+  for (const match of config.matchAll(/\balias\s*:\s*([{[])/g)) {
+    const open = match.index! + match[0].length - 1;
+    let depth = 0;
+    let close = open;
+    for (; close < config.length; close++) {
+      if ('{[('.includes(config[close]!)) depth++;
+      else if ('}])'.includes(config[close]!) && --depth === 0) break;
+    }
+    const block = config.slice(open + 1, close);
+    if (match[1] === '[') {
+      // Each `{ find, replacement }`, its keys in either order.
+      for (const [object] of block.matchAll(/\{[^{}]*\}/g)) {
+        const find =
+          /\bfind\s*:\s*(?:["']([^"']+)["']|\/\^((?:[\w@~#$-]|\\\/)+?)(\$?)\/[a-z]*)/.exec(
+            object,
+          );
+        const replacement =
+          /\breplacement\s*:\s*([\s\S]*?)(?=,\s*find\s*:|\}$)/.exec(object);
+        const target = replacement ? aliasTarget(replacement[1]!) : undefined;
+        if (!find) continue;
+        // `replacement: srcDir`, computed: the prefix is known, where it
+        // points is not, so an import under it resolves to nothing rather
+        // than reading as a package.
+        const targets = target ? [normalizePath(target)] : [];
+        if (find[1] !== undefined)
+          entries.push([find[1].replace(/\/$/, ''), targets, 'whole']);
+        else
+          entries.push([
+            find[2]!.replace(/\\\//g, '/'),
+            targets,
+            find[3] ? 'exact' : undefined,
+          ]);
+      }
+      continue;
+    }
+    // Each `key: value` at the top of the object.
+    let start = 0;
+    depth = 0;
+    for (let at = 0; at <= block.length; at++) {
+      const char = block[at];
+      if (char !== undefined && '{[('.includes(char)) depth++;
+      else if (char !== undefined && '}])'.includes(char)) depth--;
+      if (char !== undefined && (char !== ',' || depth > 0)) continue;
+      const entry = /^\s*(?:["']([^"']+)["']|([\w$]+))\s*:([\s\S]*)$/.exec(
+        block.slice(start, at),
+      );
+      start = at + 1;
+      const target = entry ? aliasTarget(entry[3]!) : undefined;
+      // `{ utils: srcDir }`: as a computed `replacement` above.
+      if (entry)
+        entries.push([
+          (entry[1] ?? entry[2])!.replace(/\/$/, ''),
+          target ? [normalizePath(target)] : [],
+          'whole',
+        ]);
+    }
+  }
+  return entries;
+}
+
+/**
+ * An import prefix and the project directories it stands for. A `whole`
+ * one (a Vite alias) names itself or a path under it: `utils` and
+ * `utils/x`, not `utils-extra`. An `exact` one (a tsconfig path with no
+ * `*`) names only itself: `lib`, not `lib/foo`.
+ */
+export type Alias = [
+  prefix: string,
+  targets: string[],
+  match?: 'whole' | 'exact',
+];
+
+/** What follows an alias in `specifier`, when the alias applies. */
+export function aliasRest(
+  [prefix, , match]: Alias,
+  specifier: string,
+): string | undefined {
+  if (!match)
+    return specifier.startsWith(prefix)
+      ? specifier.slice(prefix.length)
+      : undefined;
+  if (specifier === prefix) return '';
+  if (match === 'exact') return undefined;
+  return specifier.startsWith(`${prefix}/`)
+    ? specifier.slice(prefix.length + 1)
+    : undefined;
+}
 
 /**
  * The import aliases a project configures: `compilerOptions.paths` in a
  * tsconfig or jsconfig (`"@/*": ["./src/*"]`, against its baseUrl), and a
- * Vite config's `alias` entries that name a directory. With none, the
- * `@/` the generated stack uses, to `src/` (internal PR 239 review).
+ * Vite config's `alias` entries that name a directory. Unless one of them
+ * maps `@/`, also the `@/` the generated stack uses, to `src/` (internal PR 239
+ * review).
  */
-function projectAliases(files: ProjectFileLike[]): Alias[] {
+export function projectAliases(files: ProjectFileLike[]): Alias[] {
   const aliases: Alias[] = [];
   for (const file of files) {
     if (!/(?:^|\/)(?:tsconfig[\w.-]*|jsconfig)\.json$/.test(file.path)) {
@@ -8412,12 +8554,15 @@ function projectAliases(files: ProjectFileLike[]): Alias[] {
           .map((target) =>
             normalizePath(`${base}/${target.replace(/\*$/, '')}`),
           ),
+        pattern.endsWith('*') ? undefined : 'exact',
       ]);
     }
   }
   for (const file of files) {
     if (!/(?:^|\/)vite\.config\.[mc]?[jt]s$/.test(file.path)) continue;
-    for (const entry of file.content.matchAll(
+    // `// alias: { utils: '/src/utils' }`, commented out, maps nothing.
+    const config = withoutScriptComments(file.content, { regex: false });
+    for (const entry of config.matchAll(
       /["']([@~#$][\w/-]*)["']\s*:\s*[^,}]{0,120}?["']\.?\/?([\w./-]+?)\/?["']/g,
     )) {
       aliases.push([
@@ -8425,8 +8570,14 @@ function projectAliases(files: ProjectFileLike[]): Alias[] {
         [normalizePath(entry[2]!)],
       ]);
     }
+    // `resolve.alias`, as `{ utils: '/src/utils' }` or as
+    // `[{ find: '~', replacement: '/src' }]`.
+    aliases.push(...viteAliasEntries(config));
   }
-  if (aliases.length === 0) aliases.push(['@/', ['src']]);
+  // The preview reads `@/x` as `src/x` whatever else is configured, unless
+  // the project maps `@/` itself.
+  if (!aliases.some((alias) => aliasRest(alias, '@/x') !== undefined))
+    aliases.push(['@/', ['src']]);
   return aliases;
 }
 
@@ -10155,6 +10306,14 @@ export function checkDesign(
         (file) =>
           (isBackdropPath(file.path) ||
             isScenePath(file.path) ||
+            isFigurePath(file.path) ||
+            isI18nPath(file.path) ||
+            isMarkdownPath(file.path) ||
+            isBookingEmbedPath(file.path) ||
+            isLocalBusinessPath(file.path) ||
+            isMenuPath(file.path) ||
+            isQuotePath(file.path) ||
+            isBookingNativePath(file.path) ||
             isUiTemplatePath(file.path)) &&
           isVibldWritten(file.content),
       )
@@ -10173,6 +10332,15 @@ export function checkDesign(
       severity: secret.path === DESIGN_MD_PATH ? 'warning' : 'error',
       check: 'secret',
       detail: `${secret.path} contains ${secret.kind}. A key in the code is published with the site, its export and any GitHub copy. Delete it from every file. Never write a secret key into the project: where a feature needs one, read it from an environment variable on a server (not a VITE_ variable, which is bundled into the page) and say in the README that the owner must set it.`,
+    })),
+  );
+  // A record the build wrote that does not fit its schema (D211): a page
+  // finds it by a slug it cannot have, or reads a field it lacks.
+  findings.push(
+    ...contentProblems(files).map((problem): DesignFinding => ({
+      severity: 'error',
+      check: 'content',
+      detail: `${problem} Fix the content file so it fits its schema.`,
     })),
   );
   if (options.mediaPaths) {

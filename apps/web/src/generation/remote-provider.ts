@@ -173,6 +173,11 @@ export interface RemoteModelProviderOptions {
    */
   referenceUrl?: string | null;
   /**
+   * Reference screenshots for this build (D251), by upload id. The Worker
+   * checks they are the caller's and that the model can read them.
+   */
+  referenceImages?: readonly { id: string; takeFrom?: string }[] | null;
+  /**
    * The chosen model, by id. The Worker checks it against the catalogue and
    * against its own credentials -- the browser is not trusted to have picked
    * one this deployment can serve.
@@ -214,6 +219,7 @@ export class RemoteModelProvider implements ModelProvider {
   readonly #galleryColors: StyleColorEdits | null;
   readonly #knowledge: string | null;
   readonly #referenceUrl: string | null;
+  readonly #referenceImages: readonly { id: string; takeFrom?: string }[];
   readonly #model: string | null;
   readonly #mockup: { label: string; html: string } | null;
   readonly #projectId: string | null;
@@ -234,6 +240,7 @@ export class RemoteModelProvider implements ModelProvider {
     this.#galleryColors = options.galleryColors ?? null;
     this.#knowledge = options.knowledge ?? null;
     this.#referenceUrl = options.referenceUrl ?? null;
+    this.#referenceImages = options.referenceImages ?? [];
     this.#model = options.model ?? null;
     this.#mockup = options.mockup ?? null;
     this.#projectId = options.projectId ?? null;
@@ -270,6 +277,9 @@ export class RemoteModelProvider implements ModelProvider {
           : {}),
         ...(this.#knowledge ? { knowledge: this.#knowledge } : {}),
         ...(this.#referenceUrl ? { referenceUrl: this.#referenceUrl } : {}),
+        ...(this.#referenceImages.length > 0
+          ? { referenceImages: this.#referenceImages }
+          : {}),
         ...(this.#model ? { model: this.#model } : {}),
         ...(this.#mockup ? { mockup: this.#mockup } : {}),
         ...(this.#projectId ? { projectId: this.#projectId } : {}),

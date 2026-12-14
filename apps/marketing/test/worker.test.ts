@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { afterEach, describe, it, mock } from 'node:test';
 
-import worker, { canonicalHost, isLayerDemo } from '../worker/index.ts';
+import { CURATION } from '@vibld/ai/catalog-curation';
+
+import { isDemoPage } from '../worker/demo-pages.ts';
+import worker, { canonicalHost } from '../worker/index.ts';
 
 const ENV = {};
 
@@ -50,6 +53,44 @@ describe('routing', () => {
     );
     assert.equal(response.status, 404);
     assert.deepEqual(ASSETS.seen, []);
+  });
+});
+
+describe('hidden catalog entries (D253, D254)', () => {
+  const [style, entry] = Object.entries(CURATION.styles)[0]!;
+  const [design, designEntry] = Object.entries(CURATION.designs)[0]!;
+  const assets = { fetch: async () => new Response('page') };
+
+  it('sends a hidden style page to its nearest listed style', async () => {
+    const response = await worker.fetch(
+      new Request(`https://vibld.com/styles/gallery/${style}`),
+      { ...ENV, ASSETS: assets },
+    );
+    assert.equal(response.status, 301);
+    assert.equal(
+      response.headers.get('location'),
+      `https://vibld.com${entry.to}`,
+    );
+  });
+
+  it('sends a hidden design page where its entry says', async () => {
+    const response = await worker.fetch(
+      new Request(`https://vibld.com/templates/${design}`),
+      { ...ENV, ASSETS: assets },
+    );
+    assert.equal(response.status, 301);
+    assert.equal(
+      response.headers.get('location'),
+      `https://vibld.com${designEntry.to}`,
+    );
+  });
+
+  it('serves a listed page as it is', async () => {
+    const response = await worker.fetch(
+      new Request('https://vibld.com/templates/websites'),
+      { ...ENV, ASSETS: assets },
+    );
+    assert.equal(response.status, 200);
   });
 });
 
@@ -137,7 +178,9 @@ describe('preview deployments', () => {
       { ...ENV, ASSETS: assets() },
     );
     assert.equal(response.headers.get('x-robots-tag'), null);
-    assert.equal(isLayerDemo('/layersmith'), false);
+    assert.equal(isDemoPage('/layersmith'), false);
+    assert.equal(isDemoPage('/figures/order-kiosk'), true);
+    assert.equal(isDemoPage('/figuresque'), false);
   });
 
   it('still routes the API on a preview rather than serving it as a page', async () => {

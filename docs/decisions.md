@@ -118,6 +118,7 @@ Accepted 2026-09-09 (internal PR 70). L1 and L24 amend D30 -- D23 is untouched b
 | Build tier                     | $19/mo -- $14/mo model spend                             |
 | Ship tier                      | $49/mo -- $40/mo model spend                             |
 | Top-up                         | $10 -- $8 model spend, expires 12 months                 |
+| Event pass                     | $49 -- $8 model spend, one project for 12 months         |
 | GA4 measurement ID             | `G-JCWXRRM8R9` (wired into apps/marketing 2026-09-16)    |
 
 `apps/marketing` now measures page views twice: with its own first-party,
@@ -515,6 +516,35 @@ paying accounts until midnight UTC.
 - **D193. Secure key entry for generated apps' services: backlog, as the
   first step of M4 (Chris, 2026-10-10).** The owner pastes a third-party key
   through a one-time link and the model sees only the variable's name.
+  Built first for browser keys (`VITE_` names, which a visitor can read):
+  a Keys tab in the builder lists the names the code puts in
+  `.env.example`, and a value typed there goes to
+  `/api/projects/:id/keys`, stored only encrypted under
+  `VIBLD_KEY_ENCRYPTION_KEY` (`0059_project_keys.sql`). The sandbox gets
+  the values as `.env.local` when it previews or builds the project for
+  publishing; they are never in a checkpoint, an export or a GitHub push.
+  The MCP tool `request_key` returns the link: the project in the builder
+  with `?key=NAME`, which needs the owner signed in, so the link grants
+  nothing to anyone else who sees it. A shared project's preview runs
+  without the keys. Secret keys in the first version too (Chris,
+  2026-10-21: decision card, "Both now"): any other name but `SUPABASE_`,
+  stored the same way, never in `.env.local`, and sent only to the owner's
+  own Supabase project as Edge Function secrets (D232, D234), with the
+  owner's Supabase access token as the key `SUPABASE_ACCESS_TOKEN`.
+  `POST /api/projects/:id/supabase/sync` (`supabase-sync.ts`, the Keys tab's
+  Sync to Supabase, the MCP tool `sync_supabase`) sets the secrets, runs
+  the project's new `supabase/migrations` recorded in the Supabase CLI's
+  own `supabase_migrations.schema_migrations`, lists `public` tables with
+  row level security off, and deploys `supabase/functions/<name>`. Removing
+  a secret in vibld removes it from Supabase. Pasting the token first, then
+  a Connect Supabase button (Chris, 2026-10-21: decision card, "Token, then
+  button"): with this deployment's own Supabase OAuth app
+  (`SUPABASE_OAUTH_CLIENT_ID`, `SUPABASE_OAUTH_CLIENT_SECRET`), the owner
+  signs in to Supabase from the Keys tab and picks a project, which sets
+  `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`
+  (`supabase-connect.ts`). The grant is kept sealed as
+  `SUPABASE_REFRESH_TOKEN`, which only that button sets; a sync makes an
+  access token from it, and a pasted `SUPABASE_ACCESS_TOKEN` wins.
 - **D194. SEO for published sites, built next (Chris, 2026-10-10).**
   Prerendering, a sitemap, robots.txt and Open Graph tags for published
   sites. Built first: robots.txt, a sitemap, a canonical
@@ -613,11 +643,42 @@ paying accounts until midnight UTC.
   next.** An import, route and usage graph of each project lists what
   depends on the files a change touches, for vibld's agent and as an MCP
   tool, and says where a reference cannot be followed statically.
+  Built as `dependentsOf` in `packages/ai/src/dependents.ts`, read from
+  the code's imports (relative, `@/` and configured aliases, lazy and
+  re-exports, stylesheet `@import`) and React Router routes, and the
+  `get_dependents` MCP tool. Imports chosen at run time and globs are
+  listed as unfollowed rather than guessed. Not yet in the build's own
+  prompt: that adds to the fixed-prompt reservation the cost estimate
+  rests on (`MAX_BUILD_FIXED_PROMPT_CHARS`), so it is a separate change.
 - **D218. Content files with a generated editor: build next.** Copy,
   prices, lists and images in JSON files with a JSON Schema beside them;
   the builder draws a form from the schema, and a save validates, writes
   the file and checkpoints, with no model run. Built on the text-editing
   write path from the Turbofy review.
+  Built: a **Content** tab beside Code. It lists every `.schema.json`
+  under a `content/` folder that has its `.json` file beside it
+  (`listContentFiles`, `packages/core/src/content-schema.ts`) and draws a
+  form from the schema: text, several lines, a choice, a color, an image
+  or web address, a number, a yes/no, groups, and lists whose entries can
+  be added, removed and moved. The schema may use only what a form can
+  draw (`type`, `properties`, `required`, `items`, `title`,
+  `description`, `enum`, the length, range and count bounds, and `format`
+  `textarea`, `image`, `uri` or `color`); a schema with anything else that
+  changes what a value may be (`$ref`, `oneOf`, a list of types) is named
+  in one line and left for the chat. Save checks the values against the
+  schema and writes the one file through `PUT /api/projects/:id/files`
+  against the accepted revision (an `edit` checkpoint, no credit), held
+  as D209 holds a text edit, so the preview follows. The Worker holds
+  every write there, from the builder or over MCP, to the same check: a
+  content file it writes, or whose schema it writes, that does not fit is
+  refused with 422 naming the file and the value. What has been typed is
+  kept while the file under it is unchanged; a build that rewrites the
+  file puts the form back to what the build wrote. The chat's brief asks
+  for content files, in `src/content/`, when the person wants to edit
+  their text, prices, lists or images themselves; the build prompt itself
+  is unchanged, so the fixed-prompt reservation is too. Shared with D211:
+  a collection is a content file whose root is a list of objects with a
+  required `slug`.
 - **D219. Rolling a published site back to an earlier published version:
   build next.** Each publish records which checkpoint went out
   (`site_publishes`, migration 0057, newest 50 per project). The builder's
@@ -684,12 +745,59 @@ D215, D214, D209, D210, D211, D216.
   source and checkpointed at no credit cost. Builds on D188's source
   mapping. Overlaps the content form editor card (D218), unanswered when
   this was logged.
+  Built: **Edit text**, beside Select and Annotate above a running
+  preview. Click text an element holds itself, type, and Enter or clicking
+  away saves it; Escape puts the old text back. `applyTextEdit`
+  (`packages/core/src/text-edit.ts`) looks for the old text in the files
+  Select would locate it in, in the same order, and needs it to be one
+  whole piece of text there, once: JSX text, a JSX attribute, a quoted
+  string or a template literal. It escapes the new text for that place and
+  rewrites only the characters that changed. Text put together from markup
+  or `{expressions}`, text written more than once, and a `${` typed into a
+  template literal are refused, with one line beside the toolbar pointing
+  to the chat. The builder writes the one file through
+  `PUT /api/projects/:id/files` against the accepted revision (an `edit`
+  checkpoint, no credit spent) and holds the result as a History restore
+  does, so the preview follows. Off while a build runs.
 - **D210. Multi-language generated sites (Chris, 2026-10-11: "Build
   next").** Per-locale routes, translated copy, `hreflang` and a language
-  switcher, as plain code in the project.
+  switcher, as plain code in the project. Built: a request that asks for
+  more than one language is told about `src/lib/i18n.tsx`
+  (`packages/ai/src/languages.ts`), which the build writes when a file
+  imports it, on the terms of the 3D stage (D205). The model writes the
+  text, one TypeScript file per language in `src/locales`, each checked
+  against the first language's type so a missing key fails the build. The
+  file keeps the default language at the root and the others under their
+  code (`/es/about`), routes pages on the path without the language, links
+  with a `Link` that keeps it, and sets `<html lang>`, the page title and
+  description, and the `hreflang` and x-default links. No runtime library.
 - **D211. Content collections with a page per record (Chris, 2026-10-11:
   "Build next").** Markdown or JSON in the repository, one template page
   for every item, readable slugs, and a redirect kept when a slug changes.
+  Built: a collection is a D218
+  content file whose root is a list of records, each with a required
+  `slug`. `@vibld/core` holds slugs to lowercase words joined by hyphens,
+  at most 80 characters and unique, including against another record's
+  former slugs, so the Content tab and the Worker refuse a bad one. A save
+  from the Content tab makes an empty slug from the record's title, and
+  when the schema has `redirectFrom`, keeps a renamed record's old slug
+  there. A request for a blog, case studies, recipes and the like is told
+  to build one list page and one template page per slug
+  (`packages/ai/src/collections.ts`); the template sends a former slug on
+  to the record's address in the browser (`Redirect` in the language
+  file, or react-router's `Navigate`), since a published site has no
+  server redirects.
+- **D241. Markdown records for content collections (Chris, 2026-10-13:
+  "Add MD first").** Built with D211: a collection's records can be
+  Markdown files, `src/content/posts/<slug>.md` beside
+  `src/content/posts.schema.json`, the file name the slug, front matter as
+  `key: value` lines read as JSON or plain text and written back as JSON,
+  and the rest the body. The Content tab edits them as the same list,
+  writing a file per changed record and deleting a renamed one's old file.
+  Vibld writes `src/content/posts/index.ts` after every build and every
+  edit, importing each record as text and typed from the schema, and
+  `src/lib/markdown.tsx`, which draws a body as React elements (no HTML,
+  no `javascript:` links), when a file imports it.
 - **D212. A dry run for MCP writes (Chris, 2026-10-11: "Build next").**
   `write_files` with `dryRun` returns the diff and the type check without
   creating a checkpoint.
@@ -740,11 +848,460 @@ Tessryx and Turbofy reviews; the scope is in the project's
   at one of those paths still counts. There are at most 29 of Vibld's
   (`MAX_VIBLD_FILES`), which bounds the list the guard reads and the
   preview service's own limit (79).
+- **D237. "Built with vibld" on published sites, with an off switch
+  (Chris, 2026-10-12: "All sites, opt-out").** Every published site shows a
+  small "Built with vibld" link fixed to the bottom corner of each page,
+  linking to vibld.com. It is not written into the site's code: apps/publish
+  adds it to each HTML page as it is served (`injectBadge`,
+  `apps/publish/worker/badge.ts`), so exported code carries none. The owner
+  switches it off, on any plan, under **Ship > Publish** ("Show 'Built with
+  vibld' on the site"), saved on the project (`badge_hidden`,
+  `0058_project_badge.sql`) and read with the slug, so the change shows on
+  the live site at once.
+- **D238. Owners can move a site address to another of their projects
+  (Chris, 2026-10-12: "Build it").** Under **Ship > Publish**, "Use an
+  address from another project" gives the open project one of the owner's
+  other addresses (`POST /api/projects/:id/site/move`, apps/publish
+  `/internal/move`). The project the address came from has its site taken
+  down. If the receiving project had an address of its own, that one goes
+  to the other project, taken down too, so no address is ever released for
+  somebody else to claim (ADR-0010). Nothing is published by the move: the
+  receiving project's next publish puts it up at the address. Custom
+  domains stay with their projects. Refused while a site on either side is
+  held by an operator.
+- **D239. A publish whose reply is lost is confirmed from the history, not
+  reported as failed (Chris, 2026-10-12: "Yes queue the fix").** A publish
+  is one request held open for the whole build. On 2026-10-12 the browser
+  lost the reply to a 98-second publish while the Worker carried on and put
+  the site up; the builder said it failed, and the retry met that publish's
+  build lock ("Another build is already running"). Now, when the request
+  errors, an error page arrives from in between, or the Worker answers with
+  the lock refusal (`reason: "already-running"` on the 422), the builder says it is
+  still waiting and reads `GET /api/projects/:id/publishes` until the site
+  serves that checkpoint (`waitForPublish`,
+  `apps/web/src/generation/publish-client.ts`). It reports a failure only
+  once the Worker's own bound on a publish (13.5 minutes) has passed
+  without it. Each history entry now carries the site's `url`.
+- **D240. A publish landing during an address move keeps its site (Chris,
+  2026-10-13: "Fix now").** Codex flagged on internal PR 432 that the move's cleanup
+  ran a full takedown after the swap, so a publish to either address in
+  between reported success and was then taken down. The cleanup now
+  deletes only revisions cataloged before the move (`clearMoved`,
+  `apps/publish/worker/publish-store.ts`) and leaves the row alone; the
+  move's own batch is still what takes both addresses down.
+- **D242. Dependabot's Clerk, turbo and vite patch bumps merge on local checks
+  (Chris, 2026-10-13: decision card D242, "Merge").** Internal PR 437 (@clerk/react
+  6.17.7), internal PR 438 (turbo 2.11.7) and internal PR 439 (vite 8.3.4) were squash-merged after
+  typecheck, tests and build passed locally on main plus all three, since
+  Actions minutes were out.
 
 M4's order of work follows from these: D193 secure key entry first, then
 one complete flow on the owner's Supabase (migrations, environment setup,
 authorization tests, export instructions), then visitor sign-in (D229),
 then automations (D216).
+
+### Animated figures on vibld.com, 2026-10-17
+
+- **D245. Two Anatomy figures go live on vibld.com (Chris, 2026-10-17:
+  "Ship both").** Anatomy (github.com/wheresryan22/anatomy, MIT) draws an
+  idea as a working isometric machine. Its drawing kit is copied into
+  `apps/marketing/app/anatomy/iso-kit.ts`, credited with its license text in
+  THIRD_PARTY_NOTICES.md. Fig 1, "Prompt to site" (`anatomy/press.ts`), sits
+  under "How it works" on the home page: a press prints a page row by row,
+  checks it and lights a lamp when it publishes. Fig 2, "The template
+  catalog" (`anatomy/cabinet.ts`), sits on /templates (not on its category
+  pages): a cabinet of drawers labeled with the first 16 categories opens
+  one at a time and lifts a design out. Each prerenders as its still frame and moves only
+  after hydration, while on screen, for a reader who has not asked for
+  reduced motion (`components/AnatomyFigure.tsx`); a mouse over it scrubs the
+  build or opens the drawer under it.
+
+### Style picker, 2026-10-21
+
+Chris's brief numbered its own decisions D3 and D7; both numbers were already
+taken here, so they are recorded as D250 and D251.
+
+- **D250. The six style seeds are Gallery styles (Chris, 2026-10-21:
+  decision card D250, "Gallery styles").** editorial-calm, dark-technical,
+  bold-playful, commerce-clean, swiss-grid and warm-trust are written as
+  seeds (`packages/ai/src/style-seeds.ts`), expanded into full style gallery
+  entries that pass every gallery check, and merged into every import of the
+  gallery so an import never drops them. The Gallery option shows them first
+  as "Starting styles", with the one the description best fits marked
+  "Suggested". Choosing one is the project setting a gallery style already
+  is (D144), so a reopened project shows it chosen. The MCP `start_build`
+  tool takes a `styleId` for the same setting.
+- **D251. Reference screenshots go to every model that reads images (Chris,
+  2026-10-21: decision card D251, "Image input, all providers").** Up to
+  three PNG, JPEG or WebP screenshots, 4 MB each, each with what to take
+  from it, are uploaded to `/api/reference-images`, sent as image input with
+  the build's first call (Claude and GPT; DeepSeek and a local model are
+  refused before anything is spent), and deleted when the build ends. One no
+  build used is deleted a day after upload. They are never saved with the
+  project. The build is told to take structure from them and never their
+  words, logos, brand names or photos.
+
+### Colorfigures, 2026-10-21
+
+- **D246. Colorfigures ships as a free template, not a premium style pack
+  (Chris, 2026-10-21: decision card D246, "Free template").** Colorfigures
+  (https://april-zhu.com/colorfigures, MIT, by April Zhu) draws
+  hand-inked, flat-colored isometric objects a visitor plays with. vibld has
+  no paid template or style tier, and the skill is a free download. Its
+  engine is changed to US English throughout (Chris, same day: "Change all
+  UK spellings to US spellings also"), except its license, which is kept
+  word for word.
+- **D247. The engine and the catalog, in that order (Chris, 2026-10-21:
+  decision card D247, "Engine + catalog").** First the builder: the engine is
+  a Vibld-written file (`public/colorfigures/core.js`, `figures.ts`) added
+  when a page loads it, and a request that asks for an interactive or
+  isometric figure is told how to draw its own (D205's terms: the model
+  designs each one, the cafe order kiosk is an example to learn from). Then
+  an Order kiosk card and page on /templates, placed in its category and
+  not on the home page, which already has Anatomy (D245).
+- **D248. The engine counts toward a follow-up's size limit (Chris,
+  2026-10-21: decision card D248, "Keep as is").** The engine is about 34k
+  characters of the 160k a follow-up sends the model (`MAX_BASE_CONTENT_CHARS`),
+  as the 3D stage already is, and is not exempted from it.
+- **D249. The engine PR merges on local checks (Chris, 2026-10-21: decision
+  card D249, "Merge now").** With the organization's Actions minutes used up,
+  internal PR 449 merged on the repository's own checks run locally and a clean Codex
+  review; its preview deploys run when the minutes return.
+
+### Catalog cleanup, 2026-10-21
+
+An audit of every template, style and sample vibld.com and the builder
+offer, scored against a checklist of dated design tells and grouped by
+near-identical palette and type (plan and per-entry results in the project
+files, `catalog-cleanup/`). Hidden entries are listed with their reasons in
+`packages/ai/data/catalog-curation.ts`; nothing is deleted.
+
+- **D253. The style gallery keeps 449 of its 1,342 styles (Chris,
+  2026-10-21 and 2026-10-22: decision card D253, "B", then the correction
+  card, "B: Also retire Inter-only: 449").** Hidden: every style with two
+  dated tells (no display typeface, a centered two-button hero, an icon
+  feature grid straight after the hero, gradients throughout) or one strong
+  one (a purple-to-blue gradient, a hard offset shadow, testimonials above
+  the fold); every style set in Inter alone; and every near-twin of a kept
+  style (same theme, type pair, hero and corners, colors within a small
+  perceptual distance). The first count, 373, came from grouping that
+  chained unlike styles together; rendering the groups caught it before
+  anything was hidden. A hidden style's page redirects to its nearest kept
+  style.
+- **D254. Dated tells in the design catalog: fix 49, retire 24 (Chris,
+  2026-10-21: decision card D254, "A").** Designs with two or more tells are
+  hidden and redirect to their subcategory; the ones with one keep their
+  listing and their brief ends with a correction for it
+  (`packages/ai/src/catalog-curation.ts`). Applying the rule, 2026-10-22:
+  the 49 and 24 on the card came from a scorer that read "debounce" as
+  bouncing motion and counted emoji the product itself offers (an emoji
+  picker, a list's own emoji label) or the catalog rules out ("no stock
+  photos", "emoji-free"). With those removed, 24 designs carry a correction
+  and 4 are hidden.
+- **D255. Neumorphism and Gradient leave the style presets (Chris,
+  2026-10-21: decision card D255, "A").** 22 presets remain.
+- **D256. The Cinematic Hero series ships with 24 hero images made once
+  (Chris, 2026-10-21: decision card D256, "A").** They are template assets a
+  build uses by default and the owner can replace; builds do not generate
+  images. Chris chooses the image tool after seeing each tool's terms for
+  its output.
+- **D257. All 35 generated samples are made again with today's builder
+  after the cut (Chris, 2026-10-21: decision card D257, "A").**
+- **D258. vibld.com gets the "Yes! / But..." comparison section with the
+  Cinematic Hero launch (Chris, 2026-10-21: decision card D258, "A").**
+- **D259. The 24 Cinematic Hero images are made with Adobe Firefly (Chris,
+  2026-10-22: decision card D259, "Adobe Firefly").** Each image is kept
+  with the model, prompt and date it was made with.
+- **D264. The Cinematic Hero images are served from vibld.com and builds use
+  them by URL (Claude, 2026-10-27, a judgment call Chris left to Claude for
+  the overnight run).** Each image is at `/img/cinematic/<id>.webp`, 2688 by
+  1535, with copies 800 and 1600 wide, at paths that do not change, so a site
+  built from a design keeps its image. A design's brief names the image's URL,
+  srcset and alt text, and a hero image the person uploads takes its place.
+  Its card on /templates is drawn over the image with the design's own
+  headline, copy and action. Each Cinematic design is also listed under the
+  subcategory its subject belongs to. The model, prompt and date of every
+  image are in `docs/cinematic-hero-images.md`.
+
+### Google preferred sources, 2026-10-22
+
+- **D260. Google preferred sources: the deeplink only (Chris, 2026-10-22:
+  decision card D260, "Deeplink only").** The vibld.com footer links to
+  https://www.google.com/preferences/source?q=vibld.com. Google's button is
+  not used: it loads news.google.com/swg/js/v1/publisher.js before any
+  consent, which the Cookie Notice says does not happen.
+
+### Niches and forms on published sites, 2026-10-27
+
+Research in /mnt/project-files/niche-research/ (other-industries.md,
+life-events.md, services.md). Cards D280 to D306; the ones built are
+recorded here as they are picked up.
+
+- **D280. Community organizations go first (Chris, 2026-10-27: decision
+  card D280).** Nonprofits, churches, PTAs, HOAs and clubs.
+- **D281. Forms and submissions on published sites (Chris, 2026-10-27:
+  decision card D281, "Build next").** A site posts a plain form to
+  `/__vibld/forms/<name>` on its own address; no backend and no Supabase.
+  - apps/publish keeps each response in D1 (`form_submissions`,
+    `0061_form_submissions.sql`), keyed on the project, so responses survive
+    a takedown and an address move and go with the project or the account.
+    No address, cookie or browser detail is kept.
+  - Spam: a same-origin check, 10 responses a minute per site and visitor
+    address, a honeypot field (`_gotcha`), and Cloudflare Turnstile on
+    `*.vibld-preview.dev`, rendered by a script apps/publish adds to each
+    page as it is served, so a site's code carries none. Not on an owner's
+    own domain: a Turnstile widget lists the hostnames it runs on.
+  - Sign-up sheets: limits per choice of one field, in the site's own
+    `public/vibld.forms.json`, so a visitor cannot send their own and the
+    limits go wherever the code goes. Checked inside the INSERT, so two
+    visitors cannot take the last place. `GET /__vibld/forms/<name>/slots`
+    says what is left. A gift list (D291) is limits of one.
+  - The builder's Forms tab lists responses, removes them, exports CSV
+    (formulas set off with an apostrophe) or JSON, and switches the email
+    off. The owner is emailed through Resend once a minute at most per
+    project, at the address they sign in with, with the visitor's address
+    as Reply-To where one response gave one.
+  - A project keeps up to 10,000 responses; a choice up to 10,000 places.
+  - A preview keeps nothing: apps/preview answers the same paths without
+    storing, so a test never lands in the inbox.
+  - Exported code keeps its forms, which post to an address only vibld
+    hosting answers; elsewhere they need a form service of the owner's.
+
+### Invite-only sites, 2026-10-27
+
+- **D295. Invite-only publishing (D196) is built next (Chris, 2026-10-27:
+  decision card D295, "Build next").** From the life-events research
+  (weddings, memorials, family sites). The owner picks who can open the
+  site under **Ship > Publish**: anyone, anyone with the private link, or
+  anyone with the password. Saved on the project (`site_access`,
+  `0060_site_access.sql`) and read by apps/publish with the slug, so a
+  change shows at once, with no publish. The private link is the site's
+  address with `?key=`; a new link turns the old one off. The password is
+  stored as a PBKDF2 hash, at least 6 characters, and tries are limited to
+  10 a minute per visitor and site. A visitor who gets in keeps a cookie
+  for 30 days, which a new password or link also turns off
+  (`apps/publish/worker/access.ts`). An invite-only site is `noindex` and
+  `private, no-store` on every response, whatever its search settings.
+
+### Event pass, 2026-10-27
+
+- **D297. The Event pass is built (Chris, 2026-10-27: decision card D297,
+  "Build next").** One project, bought once, for an event site (a wedding,
+  shower, memorial or reunion), from the life-events research
+  (`niche-research/event-plan.md`). It gives that project 12 months of a
+  custom domain on any plan, and keeps it out of the Free plan's 3 active
+  projects while it lasts. It adds $8 of model spend through the top-up
+  path, so that credit expires 12 months after purchase like a top-up's.
+  It does not renew: a second pass on the same project adds 12 months to
+  the end of the first. Stored in `project_passes`
+  (`0062_project_passes.sql`), keyed by the Checkout session, and taken
+  back with the credit when the payment is refunded or disputed. Offered
+  from **Ship > Publish** where the account's plan has no custom domain.
+  When it ends, the site stays published at its vibld address and the
+  nightly domain check disconnects its domain unless the account is on
+  Build or Ship. The owner is emailed 30 and 7 days before it ends.
+- **D298. The Event pass costs $49 one time (Chris, 2026-10-27 02:32Z).**
+  Stripe lookup key `vibld_event_pass`; `scripts/configure-accounts.mjs`
+  creates the product and price when the key is missing.
+
+### Service business sites, 2026-10-27
+
+Research in the project's niche-research/services.md: every competitor that
+wins restaurants, salons, trades and clinics does it with one working
+transaction on the site (book, order, request a quote), and the booking,
+ordering and quote screens vibld's designs draw saved nothing.
+
+- **D300. Booking: embeds first, then native (Chris, 2026-10-27: decision
+  card D300, "Embeds first, then native").** A booking section shows the
+  booking tool the owner already uses, from their booking link: framed in
+  the page where the tool allows it, a button to it where it does not.
+  Built first: `packages/ai/src/booking.ts` writes
+  `src/components/booking-embed.tsx` when a page imports it, and
+  `packages/ai/src/local-business.ts` writes
+  `src/components/local-business.tsx`: the business's facts as one content
+  file, src/content/business.json, read by its `LocalBusiness` structured
+  data, a keyless Google map, tap-to-call, directions and review links.
+  The guidance raises the build's fixed-prompt reservation to 67,500
+  characters, and the FORMS section (D281) to 69,000; a Free account on
+  the default model needs $0.90 set aside, up from $0.89.
+  Then native booking on the owner's Supabase (services, staff, hours, real
+  slots, confirmations, an optional deposit through vibld's Stripe Connect,
+  D282). Built, for a request that asks for a booking system of its own
+  and names no booking tool, never on a health site (D303):
+  `packages/ai/src/booking-native.ts` writes `src/components/booking.tsx`
+  (the flow and a cancel page), a migration
+  (`<version>_vibld_booking.sql`: the tables under row level security, open
+  times computed in the database, no two bookings for one person at once)
+  and the Edge Function `booking-notify` (confirmation and cancellation
+  emails through the owner's Resend key, once per booking); the model
+  writes the business's services, staff and hours as its own migration.
+  The deposit waits for Stripe Connect. The guidance raises the build's
+  fixed-prompt reservation to 73,000 characters; a Free account on the
+  default model still needs $0.90 set aside.
+- **D301. Menus are editable content (Chris, 2026-10-27: decision card
+  D301, "Build it").** A menu is a D211 collection with `Menu` structured
+  data, a print stylesheet and a QR code to the menu page. Built:
+  `packages/ai/src/menus.ts` writes `src/components/menu.tsx` and the QR
+  encoder it imports, `src/lib/qr.ts` (written for vibld from ISO/IEC
+  18004, no package), when a page imports the menu component; the menus
+  are src/content/menus.json, one record per menu. The guidance raises the
+  build's fixed-prompt reservation to 72,000 characters; a Free account on
+  the default model still needs $0.90 set aside.
+- **D302. Pickup ordering on the Order kiosk flow (Chris, 2026-10-27:
+  decision card D302, "Build pickup ordering").** Cart, pickup time and
+  payment through vibld's Stripe Connect (D282, D286, D287), the order
+  written to the owner's Supabase and emailed to the kitchen. No delivery
+  in the first version. Built after Stripe Connect.
+- **D303. Health sites collect no health information (Chris, 2026-10-27:
+  decision card D303, "PHI-free rule").** Generated clinic, dental and
+  therapy sites take no intake forms, symptoms or insurance details;
+  appointments go through the practice's own booking tool or a call-back
+  request that asks only name, phone, email and time. The rule holds over
+  the request (`localBusinessGuidance`). Supabase signs a BAA only on its
+  Team plan with the HIPAA add-on.
+- **D304. Trade quote requests are built on the forms inbox (Chris,
+  2026-10-27: decision card D304, "Build on D281").** An estimate calculator
+  with the owner's price rules and a request form with photos, stored in
+  the D281 submissions inbox with a status (new, quoted, won, lost). Built
+  after the forms inbox, for a request that asks for quotes or estimates
+  (a phrase such as "free estimate", or "quote" with a trade):
+  `packages/ai/src/quotes.ts` writes `src/components/quote.tsx`, which
+  prices a job from the owner's `src/content/quote.json` (base, price per
+  unit, extras, a minimum, a range either side) and sends the request with
+  the estimate to `/__vibld/forms/quote`. Every response has a status
+  (`0065_form_submission_status.sql`, default `new`); the Forms tab shows
+  it, and a filter by it, on a form named quote or estimate, the API sets
+  it with `PATCH { id, status }`, and the CSV carries it where a quote form
+  is among the rows. The guidance raises the build's fixed-prompt
+  reservation to 75,000 characters; a Free account still needs $0.90 set
+  aside. Photos on a request come next: forms take no files yet.
+- **D305. Eight more service templates (Chris, 2026-10-27: decision card
+  D305, "Add all 8").** Fitness class schedule, dental or clinic, HVAC,
+  cleaning, auto repair, food truck, med spa and cafe with ordering, each
+  brief naming the working transaction it carries.
+- **D306. Gated partner programs stay in the backlog (Chris, 2026-10-27:
+  decision card D306, "Backlog all four").** Toast, the OpenTable Partner
+  API, Mindbody and Reserve with Google each need a contract or approval.
+
+### Back to GitHub, 2026-11-28
+
+GitHub reinstated the account, and vibld/vibld-internal had kept its history
+to 6d402ee (internal PR 465). The GitLab copy's main matched that tree plus merge
+request !1 (`.gitlab-ci.yml`, D310, D311 and two test fixes), which is
+ported here.
+
+- **D312. GitHub is primary, GitLab is a mirror (Chris, 2026-11-28:
+  decision card D312, "GitHub primary, GitLab mirror").** Work goes through
+  pull requests on vibld/vibld-internal. Workers Builds deploy the four
+  Workers from GitHub `main` (D310 stands, with GitHub in place of GitLab),
+  and a Claude review pass still reads every diff before a merge (D311).
+  `.github/workflows/mirror-gitlab.yml` pushes `main` to
+  gitlab.com/ChrisBrock/vibld-internal after each merge, so GitLab is a
+  backup and runs no CI. To keep Actions minutes low, CI runs only on
+  ready pull requests (no run on a push to main), `deploy-marketing.yml`
+  no longer runs on a push, and Dependabot opens updates monthly.
+
+### Moving to GitLab, 2026-11-05
+
+GitHub suspended the account that owned vibld/vibld-internal. The code moved
+to https://gitlab.com/ChrisBrock/vibld-internal (private), restored from a
+clone at 6d402ee. That clone held history back to internal PR 413 only, so every
+commit there has a new SHA (main 6d402ee is 7a0a857).
+
+- **D310. Deploys run on Cloudflare Workers Builds (Chris, 2026-11-05:
+  decision card D310, "Cloudflare Workers Builds").** vibld-web-preview,
+  vibld-publish, vibld-marketing and vibld-preview each build and deploy from
+  `main`. Branch previews are off. vibld-web-preview applies the D1
+  migrations before it deploys, and vibld-marketing applies the roadmap ones.
+  Worker secrets stay on the Workers; nothing syncs them at deploy time. The
+  `deploy-*.yml` workflows run only when started by hand.
+- **D311. Claude reviews each change (Chris, 2026-11-05: decision card
+  D311, "Claude reviews each MR").** Codex review is no longer used. Before
+  a merge, a separate Claude review pass reads the diff, and each finding is
+  fixed or answered with a reason.
+
+### Niche sites, 2026-10-27
+
+Three research threads (other industries, life events, services; detail in
+the project files, `niche-research/`) ended in cards Chris answered on
+2026-10-27. The templates are one series written by vibld,
+`packages/ai/data/niche-sites.ts`, each with its own layout, palette, type
+pair and motion (D205), and forms in the D281 shape.
+
+- **D283. All eight niche templates (Chris, 2026-10-27: decision card
+  D283).** Church, nonprofit, PTA, HOA, photographer, author, band and
+  event.
+- **D284. Real estate without IDX (Chris, 2026-10-27: decision card
+  D284).** A single-listing site and an agent site. vibld never fetches
+  listings: the listing site shows what the agent enters, and the agent site
+  opens the team's own IDX search.
+- **D285. A landing page per niche on vibld.com (Chris, 2026-10-27:
+  decision card D285).** `/for/<niche>`, each showing that niche's designs
+  as their own cards (`apps/marketing/app/niches.ts`).
+- **D262. A /for page for each kind of celebration and service (Chris,
+  2026-10-27: decision card D262, "Both, one page per kind").** Ten
+  celebration pages and eight service pages, each with its own design, beside
+  /for/celebrations and /for/local-services, which list them all.
+- **D263. The disclosure line as written, and an owner switch (Chris,
+  2026-10-27: decision card D263, "Wording OK, add an owner switch").** "Some
+  registry links on this site earn vibld a commission on qualifying
+  purchases, at no cost to you." The switch is a project setting, on by
+  default, in the Ship menu beside the badge's (`0063_project_affiliate.sql`);
+  off, the site's registry links are untagged and the line is not shown.
+- **D291. Registries link out (Chris, 2026-10-27: decision card D291).** A
+  registry section links to the stores' own registries, marked
+  `data-vibld-registry`; a "claimed" gift list follows D281.
+- **D292. vibld's affiliate tags on registry links, with a disclosure line
+  (Chris, 2026-10-27: decision card D292, then "Build and scaffold this out
+  without the IDs for now").** The publish Worker tags registry links at
+  click time from `VIBLD_AFFILIATE_LINKS`, read at runtime; unset, nothing
+  is tagged and no disclosure shows. The program IDs are Chris's to apply
+  for.
+- **D293. Cash funds link to payment apps (Chris, 2026-10-27: decision card
+  D293).** Venmo and PayPal links, and Zelle as a copy button; card
+  contributions wait on D282.
+- **D296. Ten life-event templates (Chris, 2026-10-27: decision card
+  D296).** Baby shower, bridal shower, memorial, family reunion, class
+  reunion, milestone birthday, anniversary, quinceañera, bat mitzvah and
+  graduation party, each with an RSVP and, where it fits, a registry or cash
+  fund section.
+
+### Visitor payments, 2026-10-27
+
+From the niche research (project files, `niche-research/other-industries.md`):
+community organizations, events and creators all need their visitors to pay.
+
+- **D282. Visitors pay through Stripe Connect, with vibld as the platform
+  (Chris, 2026-10-27: decision card D282, "Stripe Connect").** The owner
+  connects a Stripe account in the builder's Payments tab and names each
+  thing the site takes money for: a label and a fixed amount, or an amount
+  the visitor chooses, from $1 to $10,000, up to 20 a project. Each is a
+  link, `/api/pay/<id>`, that starts Stripe Checkout as a direct charge on
+  the owner's account; card data never reaches vibld (L12) and the money
+  never passes through it. The site's code reads the link as the browser
+  key `VITE_PAY_NAME`, which reaches the sandbox in `.env.local` beside the
+  owner's keys (D193), so a link keeps working through a change of price and
+  an export runs anywhere once the owner writes the links in. A link takes
+  no payment while the site is down or held, while Stripe has not enabled
+  the account, or while the owner is banned. No Connect webhook: the
+  account's state is read from Stripe when the owner opens the tab, and the
+  visitors who pay are the owner's customers, recorded in the owner's
+  Stripe only. One account per vibld account for now; an agency taking
+  payments for several clients connects one account. Off on a deployment
+  until `VIBLD_VISITOR_PAYMENTS` is "on", once vibld's Stripe account is
+  signed up to Connect.
+- **D286. vibld's fee is 1% of each payment on the Free plan, and nothing on
+  a paid plan (Chris, 2026-10-27: decision card D286).** An application fee
+  on the charge, rounded down to the cent and worked out when the visitor
+  starts paying, from the owner's plan at that moment (a gift counts as the
+  plan it gives). Stripe's own processing fees are the owner's, on top.
+- **D287. Connected accounts are owner-controlled, formerly "Standard"
+  (Chris, 2026-10-27: decision card D287).** Created with Stripe's full
+  dashboard, Stripe's own pricing, Stripe collecting its fees from the
+  owner, Stripe holding any negative balance and Stripe's hosted onboarding
+  collecting the business and bank details. No Connect fee falls on vibld,
+  no business detail reaches vibld, and the account stays the owner's if
+  they leave or delete their vibld account.
 
 ### Checkpoint history, 2026-10-03
 

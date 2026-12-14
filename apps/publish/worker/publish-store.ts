@@ -14,6 +14,8 @@
  * after (ADR-0010's Consequences: "a slug is a durable, semi-public
  * identifier"). Every later publish of the same project reuses it and
  * simply overwrites the R2 objects at that slug's prefix.
+ * The one exception is its owner moving it to another of their projects
+ * (D238, `moveSlug`): the name stays theirs, only the project changes.
  */
 
 import type { ProjectFile } from '@vibld/core';
@@ -83,6 +85,29 @@ interface PublishedProjectRow {
  * by publishing again, and must not be able to undo an operator's.
  */
 export type PublishState = 'live' | 'down' | 'held';
+
+/**
+ * Who may open a site (D196, D295), with the secret a visitor is checked
+ * against. A private mode whose secret is missing has `secret` undefined,
+ * and lets nobody in rather than everybody.
+ */
+export type SiteAccess =
+  | { mode: 'public' }
+  | { mode: 'link' | 'password'; secret: string | undefined };
+
+function siteAccessOf(row: {
+  site_access: string | null;
+  site_password_hash: string | null;
+  site_link_key: string | null;
+}): SiteAccess {
+  if (row.site_access === 'link') {
+    return { mode: 'link', secret: row.site_link_key ?? undefined };
+  }
+  if (row.site_access === 'password') {
+    return { mode: 'password', secret: row.site_password_hash ?? undefined };
+  }
+  return { mode: 'public' };
+}
 
 /**
  * What a row means to whoever is asking about the site.
@@ -219,6 +244,12 @@ export class PublishStore {
         customHostname?: string;
         /** What the owner tells search engines and link previews. */
         seo: SiteSeo;
+        /** Whether its pages show the "Built with vibld" badge (D237). */
+        badge: boolean;
+        /** Whether its registry links carry vibld's affiliate tags (D263). */
+        affiliate: boolean;
+        /** Who may open it (D196, D295, `access.ts`). */
+        access: SiteAccess;
       }
     | undefined
   > {
@@ -226,7 +257,10 @@ export class PublishStore {
       .prepare(
         `SELECT s.project_id, s.user_id, s.generation, d.hostname,
                 p.seo_title, p.seo_description, p.seo_image,
-                COALESCE(p.seo_noindex, 0) AS seo_noindex
+                COALESCE(p.seo_noindex, 0) AS seo_noindex,
+                COALESCE(p.badge_hidden, 0) AS badge_hidden,
+                COALESCE(p.affiliate_off, 0) AS affiliate_off,
+                p.site_access, p.site_password_hash, p.site_link_key
            FROM published_projects AS s
            LEFT JOIN custom_domains AS d
              ON d.project_id = s.project_id AND d.served_at IS NOT NULL
@@ -242,6 +276,11 @@ export class PublishStore {
           seo_description: string | null;
           seo_image: string | null;
           seo_noindex: number;
+          badge_hidden: number;
+          affiliate_off: number;
+          site_access: string | null;
+          site_password_hash: string | null;
+          site_link_key: string | null;
         }
       >();
     // `generation IS NOT NULL` is not belt and braces. A slug is claimed
@@ -262,6 +301,9 @@ export class PublishStore {
             ...(row.seo_image ? { image: row.seo_image } : {}),
             indexing: row.seo_noindex === 0,
           },
+          badge: row.badge_hidden === 0,
+          affiliate: row.affiliate_off === 0,
+          access: siteAccessOf(row),
         }
       : undefined;
   }
@@ -413,6 +455,13 @@ export class PublishStore {
     slug: string,
     generation: string,
     at = new Date(),
+    /**
+     * The project the publish was for. A slug moved to another project
+     * (D238) while this request was writing is no longer this project's,
+     * so the promotion is refused rather than putting the old project's
+     * files up under the new one.
+     */
+    projectId: string | null = null,
   ): Promise<boolean> {
     const now = at.toISOString();
     // One batch, so a revision cannot serve without being catalogued.
@@ -437,13 +486,14 @@ export class PublishStore {
            SET generation = ?1, unpublished_at = NULL, updated_at = ?2,
                deleting_at = NULL
            WHERE slug = ?3 AND held_at IS NULL AND deleting_at IS NULL
+             AND (?4 IS NULL OR project_id = ?4)
              AND EXISTS (
                SELECT 1 FROM published_generations
                WHERE slug = ?3 AND generation = ?1
                  AND collecting_at IS NULL
              )`,
         )
-        .bind(generation, now, slug),
+        .bind(generation, now, slug, projectId),
     ]);
     if (moved?.meta.changes === 0) return false;
 
@@ -1039,6 +1089,183 @@ export class PublishStore {
         .bind(slug, by, now, holdToken, receipt),
     ]);
     return cleared?.meta.changes !== 0;
+  }
+
+  /**
+   * Give a slug to another of its owner's projects (D238).
+   *
+   * The one exception to "a slug is claimed once and never changes", and
+   * the owner's own: the address keeps its row, its history and its holds,
+   * and only the project it belongs to changes. The project receiving it
+   * may already have an address of its own. Each project has at most one
+   * (`project_id` is UNIQUE), so that one goes the other way, to the
+   * project the slug came from, rather than being thrown away: no address
+   * is ever freed for somebody else to claim.
+   *
+   * One batch, in which every statement asks the same question of the
+   * moving row, so a hold, a takedown under way or a second move that lands
+   * between the read and the write makes the whole of it a no-op. The
+   * receiving project's own address is parked under a name no project has
+   * while the slug moves onto it, then handed on, or put back if the slug
+   * did not move.
+   *
+   * Both addresses stop serving in the same batch, so no failure after it
+   * can leave one up under the wrong project; `handleMove` then clears
+   * their files with `clearMoved`, and the receiving project's next
+   * publish puts it up at the slug.
+   *
+   * `clearUpTo` is the newest catalogue row there was before the batch.
+   * Everything at or below it was written for the project each address
+   * belonged to before the move, and everything above it either belongs
+   * to the new owner or to a publish `promote` will refuse (which discards
+   * its own revision). So it is what cleanup may delete, and a publish
+   * that lands after the move is out of its reach (D240).
+   */
+  async moveSlug(
+    slug: string,
+    userId: string,
+    toProjectId: string,
+    at = new Date(),
+  ): Promise<
+    | {
+        moved: true;
+        fromProjectId: string;
+        displaced?: string;
+        clearUpTo: number;
+      }
+    | {
+        moved: false;
+        reason: 'missing' | 'not-yours' | 'held' | 'same' | 'changed';
+      }
+  > {
+    const site = await this.siteBySlug(slug);
+    if (!site) return { moved: false, reason: 'missing' };
+    if (site.userId !== userId) return { moved: false, reason: 'not-yours' };
+    if (site.state === 'held') return { moved: false, reason: 'held' };
+    if (site.projectId === toProjectId) {
+      return { moved: false, reason: 'same' };
+    }
+    const own = await this.slugForProject(toProjectId);
+    if (own && own.userId !== userId) {
+      return { moved: false, reason: 'not-yours' };
+    }
+    if (own?.state === 'held') return { moved: false, reason: 'held' };
+
+    // Read before the batch, not after: a revision registered in between
+    // belongs to a publish that resolved the old mapping, which `promote`
+    // now refuses, so it is that publish's to discard, not this move's.
+    const before = await this.#db
+      .prepare(
+        `SELECT COALESCE(MAX(id), 0) AS last FROM published_generations
+         WHERE slug = ?1 OR slug = ?2`,
+      )
+      .bind(slug, own?.slug ?? slug)
+      .first<{ last: number }>();
+    const clearUpTo = before?.last ?? 0;
+
+    const from = site.projectId;
+    const parked = `moving:${slug}`;
+    const now = at.toISOString();
+    const movable = `EXISTS (SELECT 1 FROM published_projects
+        WHERE slug = ?1 AND project_id = ?2 AND user_id = ?3
+          AND held_at IS NULL AND deleting_at IS NULL)`;
+    const statements: PublishD1Statement[] = [];
+    if (own) {
+      statements.push(
+        this.#db
+          .prepare(
+            `UPDATE published_projects SET project_id = ?5
+              WHERE slug = ?4 AND project_id = ?6 AND held_at IS NULL
+                AND ${movable}`,
+          )
+          .bind(slug, from, userId, own.slug, parked, toProjectId),
+      );
+    }
+    statements.push(
+      this.#db
+        .prepare(
+          `UPDATE published_projects SET project_id = ?4, updated_at = ?5,
+                 unpublished_at = ?5, generation = NULL
+            WHERE slug = ?1 AND project_id = ?2 AND user_id = ?3
+              AND held_at IS NULL AND deleting_at IS NULL
+              AND NOT EXISTS (
+                SELECT 1 FROM published_projects WHERE project_id = ?4
+              )`,
+        )
+        .bind(slug, from, userId, toProjectId, now),
+    );
+    if (own) {
+      statements.push(
+        // Handed on to the project the slug left, once the slug is moved.
+        this.#db
+          .prepare(
+            `UPDATE published_projects SET project_id = ?3, updated_at = ?5,
+                   unpublished_at = ?5, generation = NULL
+              WHERE slug = ?1 AND project_id = ?2
+                AND EXISTS (SELECT 1 FROM published_projects
+                  WHERE slug = ?4 AND project_id = ?6)`,
+          )
+          .bind(own.slug, parked, from, slug, now, toProjectId),
+        // Put back where it was if the slug did not move.
+        this.#db
+          .prepare(
+            `UPDATE published_projects SET project_id = ?3
+              WHERE slug = ?1 AND project_id = ?2`,
+          )
+          .bind(own.slug, parked, toProjectId),
+      );
+    }
+    const results = await this.#db.batch(statements);
+    const moved = results[own ? 1 : 0];
+    if (!moved || moved.meta.changes === 0) {
+      return { moved: false, reason: 'changed' };
+    }
+    return {
+      moved: true,
+      fromProjectId: from,
+      ...(own ? { displaced: own.slug } : {}),
+      clearUpTo,
+    };
+  }
+
+  /**
+   * Delete what an address served before it moved (D238, D240).
+   *
+   * Not `unpublish`. The move's batch has already taken the address down,
+   * and a takedown run now would take down whatever was published since:
+   * the receiving project can publish the moment the move commits, and
+   * `unpublish` clears the pointer and every revision, so a publish landing
+   * between the two would report success over a site that then served
+   * nothing. This touches only revisions catalogued before the move
+   * (`clearUpTo` from `moveSlug`) and leaves the row alone.
+   *
+   * None of those can be serving: promoting one needs the project it was
+   * written for, which no longer has this address. `discard` refuses the
+   * live revision anyway.
+   *
+   * A hold stops it, as it stops a takedown: the bytes are then the
+   * operator's to keep. A failure part way leaves storage, which a later
+   * takedown or the orphan sweep clears.
+   */
+  async clearMoved(slug: string, clearUpTo: number): Promise<void> {
+    const rows = await this.#db
+      .prepare(
+        `SELECT generation FROM published_generations
+         WHERE slug = ?1 AND id <= ?2 ORDER BY id DESC`,
+      )
+      .bind(slug, clearUpTo)
+      .all<{ generation: string }>();
+    const notHeld = async (): Promise<boolean> => {
+      const row = await this.#db
+        .prepare(`SELECT held_at FROM published_projects WHERE slug = ?1`)
+        .bind(slug)
+        .first<Pick<PublishedProjectRow, 'held_at'>>();
+      return row !== null && row.held_at === null;
+    };
+    for (const { generation } of rows.results) {
+      if (!(await notHeld())) return;
+      await this.discard(slug, generation, notHeld);
+    }
   }
 
   /** What an operator needs to see about a slug before acting on it. */

@@ -69,7 +69,7 @@ export const BUILDER_LOOKS: readonly ('spec' | StylePresetId)[] = [
   'aurora',
   'claymorphism',
   'liquidGlass',
-  'neumorphism',
+  'nightIndigo',
   'bentoGrid',
   'vibrantBlocks',
   'warmTerminal',

@@ -5,9 +5,15 @@
  * megabytes). Generated beside it by `bin/import-style-gallery.ts`.
  */
 import index from '../data/style-gallery-index.ts';
+import { hiddenStyle } from './catalog-curation.ts';
 import type { StyleGalleryName } from './style-gallery.ts';
 
 export type { StyleGalleryName } from './style-gallery.ts';
 
-export const STYLE_GALLERY_INDEX: readonly StyleGalleryName[] =
+/** Every style the gallery has, listed or not. */
+export const STYLE_GALLERY_INDEX_ALL: readonly StyleGalleryName[] =
   index as unknown as StyleGalleryName[];
+
+/** The styles the gallery lists: all of them but those hidden (D253). */
+export const STYLE_GALLERY_INDEX: readonly StyleGalleryName[] =
+  STYLE_GALLERY_INDEX_ALL.filter((style) => !hiddenStyle(style.id));

@@ -1,0 +1,380 @@
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, it } from 'node:test';
+import { runInNewContext } from 'node:vm';
+import worker, { type Env } from '../worker/index.ts';
+import {
+  FORMS_LOADER_ID,
+  formsLoader,
+  handleForm,
+  injectFormsLoader,
+  isPlainPost,
+} from '../worker/forms.ts';
+import { InMemoryR2Bucket } from './fakes/memory-r2.ts';
+import { SqliteD1Database } from './fakes/sqlite-d1.ts';
+
+const MIGRATIONS = join(import.meta.dirname, '..', '..', 'web', 'migrations');
+const SCHEMA = readdirSync(MIGRATIONS)
+  .filter((name) => name.endsWith('.sql'))
+  .sort()
+  .map((name) => readFileSync(join(MIGRATIONS, name), 'utf8'))
+  .join('\n');
+
+const SECRET = 'test-secret';
+const SITE = 'https://acme.vibld-preview.dev';
+
+const LIMITS = JSON.stringify({
+  forms: {
+    potluck: {
+      slots: { field: 'dish', options: { Main: 2, Salad: 1 } },
+    },
+  },
+});
+
+function newEnv(overrides: Partial<Env> = {}): Env {
+  return {
+    DB: new SqliteD1Database(SCHEMA),
+    PROJECT_CONTENT: new InMemoryR2Bucket(),
+    PUBLISH_INTERNAL_SECRET: SECRET,
+    PUBLISH_HOSTNAME: 'vibld-preview.dev',
+    ...overrides,
+  };
+}
+
+async function publish(env: Env): Promise<void> {
+  const response = await worker.fetch(
+    new Request('https://internal.example/internal/publish', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        Authorization: `Bearer ${SECRET}`,
+      },
+      body: JSON.stringify({
+        userId: 'u1',
+        projectId: 'p1',
+        slug: 'acme',
+        files: [
+          {
+            path: 'index.html',
+            content:
+              '<html><body><form action="/__vibld/forms/rsvp"></form></body></html>',
+          },
+          { path: 'vibld.forms.json', content: LIMITS },
+        ],
+      }),
+    }),
+    env,
+  );
+  assert.equal(response.status, 200);
+}
+
+function post(
+  path: string,
+  body: Record<string, string>,
+  headers: Record<string, string> = {},
+): Request {
+  return new Request(`${SITE}${path}`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/x-www-form-urlencoded',
+      origin: SITE,
+      ...headers,
+    },
+    body: new URLSearchParams(body),
+  });
+}
+
+async function rows(env: Env): Promise<Record<string, unknown>[]> {
+  return (
+    await env.DB.prepare(
+      'SELECT project_id, form, data, slot FROM form_submissions ORDER BY created_at',
+    ).all()
+  ).results.map((row) => ({ ...row }));
+}
+
+describe('forms on a published site (D281)', () => {
+  it('keeps a response sent with fetch and answers JSON', async () => {
+    const env = newEnv();
+    await publish(env);
+    const response = await worker.fetch(
+      post(
+        '/__vibld/forms/rsvp',
+        { name: 'Ada', _next: '/thanks' },
+        {
+          accept: 'application/json',
+          'sec-fetch-mode': 'cors',
+        },
+      ),
+      env,
+    );
+    assert.equal(response.status, 200);
+    const body = (await response.json()) as { ok: boolean; id: string };
+    assert.equal(body.ok, true);
+    assert.equal(typeof body.id, 'string');
+    assert.deepEqual(await rows(env), [
+      { project_id: 'p1', form: 'rsvp', data: '{"name":"Ada"}', slot: null },
+    ]);
+  });
+
+  it('sends a plain post back to _next with ?submitted', async () => {
+    const env = newEnv();
+    await publish(env);
+    const response = await worker.fetch(
+      post(
+        '/__vibld/forms/rsvp',
+        { name: 'Ada', _next: '/thanks' },
+        {
+          'sec-fetch-mode': 'navigate',
+        },
+      ),
+      env,
+    );
+    assert.equal(response.status, 303);
+    assert.equal(response.headers.get('location'), '/thanks?submitted=rsvp');
+  });
+
+  it('takes JSON bodies', async () => {
+    const env = newEnv();
+    await publish(env);
+    const response = await worker.fetch(
+      new Request(`${SITE}/__vibld/forms/rsvp`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ name: 'Ada', guests: 2 }),
+      }),
+      env,
+    );
+    assert.equal(response.status, 200);
+    assert.equal((await rows(env))[0]!.data, '{"name":"Ada","guests":"2"}');
+  });
+
+  it('refuses another origin, an empty form and GET', async () => {
+    const env = newEnv();
+    await publish(env);
+    const cross = await worker.fetch(
+      post(
+        '/__vibld/forms/rsvp',
+        { name: 'x' },
+        { origin: 'https://evil.example' },
+      ),
+      env,
+    );
+    assert.equal(cross.status, 403);
+    const empty = await worker.fetch(post('/__vibld/forms/rsvp', {}), env);
+    assert.equal(empty.status, 400);
+    const get = await worker.fetch(
+      new Request(`${SITE}/__vibld/forms/rsvp`),
+      env,
+    );
+    assert.equal(get.status, 405);
+    assert.deepEqual(await rows(env), []);
+  });
+
+  it('pretends to keep a honeypot response', async () => {
+    const env = newEnv();
+    await publish(env);
+    const response = await worker.fetch(
+      post('/__vibld/forms/rsvp', { name: 'x', _gotcha: 'spam' }),
+      env,
+    );
+    assert.equal(response.status, 200);
+    assert.deepEqual(await rows(env), []);
+  });
+
+  it('fills a sign-up sheet up to its limits and counts what is left', async () => {
+    const env = newEnv();
+    await publish(env);
+    const send = (dish: string) =>
+      worker.fetch(post('/__vibld/forms/potluck', { name: 'A', dish }), env);
+    assert.equal((await send('Salad')).status, 200);
+    const full = await send('Salad');
+    assert.equal(full.status, 409);
+    assert.match(
+      ((await full.json()) as { error: string }).error,
+      /Salad.*full/,
+    );
+    assert.equal((await send('Cake')).status, 400);
+    assert.equal((await send('Main')).status, 200);
+    const slots = await worker.fetch(
+      new Request(`${SITE}/__vibld/forms/potluck/slots`),
+      env,
+    );
+    assert.deepEqual(await slots.json(), {
+      form: 'potluck',
+      field: 'dish',
+      options: [
+        { value: 'Main', capacity: 2, taken: 1, left: 1 },
+        { value: 'Salad', capacity: 1, taken: 1, left: 0 },
+      ],
+    });
+    const none = await worker.fetch(
+      new Request(`${SITE}/__vibld/forms/rsvp/slots`),
+      env,
+    );
+    assert.equal(none.status, 404);
+  });
+
+  it('answers 404 for a site that is not published', async () => {
+    const env = newEnv();
+    const response = await worker.fetch(
+      post('/__vibld/forms/rsvp', { name: 'x' }),
+      env,
+    );
+    assert.equal(response.status, 404);
+  });
+
+  it('refuses when the rate limit says so', async () => {
+    const env = newEnv({
+      FORM_SUBMIT_BURST: { limit: async () => ({ success: false }) },
+    });
+    await publish(env);
+    const response = await worker.fetch(
+      post('/__vibld/forms/rsvp', { name: 'x' }),
+      env,
+    );
+    assert.equal(response.status, 429);
+  });
+});
+
+describe('Turnstile on forms', () => {
+  const keys = {
+    FORMS_TURNSTILE_SITE_KEY: 'site-key',
+    FORMS_TURNSTILE_SECRET_KEY: 'secret-key',
+  };
+
+  it('adds the loader to pages under the publish domain only', async () => {
+    const env = newEnv(keys);
+    await publish(env);
+    const page = await worker.fetch(new Request(`${SITE}/`), env);
+    const html = await page.text();
+    assert.ok(html.includes(`id="${FORMS_LOADER_ID}"`));
+    assert.ok(html.includes('"site-key"'));
+    assert.ok(!html.includes('secret-key'));
+
+    const plain = newEnv();
+    await publish(plain);
+    const without = await (
+      await worker.fetch(new Request(`${SITE}/`), plain)
+    ).text();
+    assert.ok(!without.includes(FORMS_LOADER_ID));
+  });
+
+  it('requires a token that siteverify passes for this host and action', async () => {
+    const env = newEnv(keys);
+    const site = {
+      slug: 'acme',
+      projectId: 'p1',
+      readFile: async () => undefined,
+    };
+    const route = { kind: 'submit', form: 'rsvp' } as const;
+    const missing = await handleForm(
+      post('/__vibld/forms/rsvp', { name: 'x' }),
+      env,
+      site,
+      route,
+    );
+    assert.equal(missing.status, 400);
+
+    const answers = [
+      {
+        success: true,
+        action: 'vibld-form',
+        hostname: 'acme.vibld-preview.dev',
+      },
+      { success: true, action: 'other', hostname: 'acme.vibld-preview.dev' },
+      { success: true, action: 'vibld-form', hostname: 'evil.example' },
+    ];
+    const statuses: number[] = [];
+    for (const answer of answers) {
+      const response = await handleForm(
+        post('/__vibld/forms/rsvp', {
+          name: 'x',
+          'cf-turnstile-response': 'tok',
+        }),
+        env,
+        site,
+        route,
+        { fetch: (async () => Response.json(answer)) as typeof fetch },
+      );
+      statuses.push(response.status);
+    }
+    assert.deepEqual(statuses, [200, 400, 400]);
+  });
+
+  it('is not asked for on an owner domain', async () => {
+    const env = newEnv(keys);
+    const response = await handleForm(
+      new Request('https://www.acme.org/__vibld/forms/rsvp', {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: 'name=x',
+      }),
+      env,
+      { slug: 'acme', projectId: 'p1', readFile: async () => undefined },
+      { kind: 'submit', form: 'rsvp' },
+    );
+    assert.equal(response.status, 200);
+  });
+
+  it('puts the loader in once, before the body closes', () => {
+    const once = injectFormsLoader('<body><p>a</p></body>', 'k');
+    assert.ok(once.endsWith('</script></body>'));
+    assert.equal(injectFormsLoader(once, 'k'), once);
+    assert.equal(injectFormsLoader('<p>a</p>', 'k'), '<p>a</p>');
+  });
+
+  it('resets the widget of the form that was sent', () => {
+    // A stand-in page with two forms already on it when the loader runs.
+    const listeners: Array<() => void> = [];
+    const form = () => ({
+      tagName: 'FORM',
+      getAttribute: () => '/__vibld/forms/rsvp',
+      appendChild: () => {},
+      addEventListener: (_: string, listener: () => void) =>
+        listeners.push(listener),
+    });
+    const forms = [form(), form()];
+    const resets: number[] = [];
+    const timers: Array<() => void> = [];
+    const page: Record<string, unknown> = {
+      location: { href: 'https://acme.vibld-preview.dev/' },
+      URL,
+      setTimeout: (run: () => void) => timers.push(run),
+      MutationObserver: class {
+        observe() {}
+      },
+      document: {
+        documentElement: {},
+        head: { appendChild: () => {} },
+        querySelectorAll: () => forms,
+        createElement: () => ({ setAttribute: () => {} }),
+      },
+    };
+    page.window = page;
+    const script = formsLoader('k').replace(/^<script[^>]*>|<\/script>$/g, '');
+    runInNewContext(script, page);
+    let next = 0;
+    page.turnstile = {
+      render: () => ++next,
+      reset: (id: number) => resets.push(id),
+    };
+    (page.__vibldTsReady as () => void)();
+    for (const listener of listeners) listener();
+    for (const run of timers) run();
+    assert.deepEqual(resets, [1, 2]);
+  });
+
+  it('tells a plain post from a script', () => {
+    assert.equal(
+      isPlainPost(new Headers({ 'sec-fetch-mode': 'navigate' })),
+      true,
+    );
+    assert.equal(isPlainPost(new Headers({ 'sec-fetch-mode': 'cors' })), false);
+    assert.equal(isPlainPost(new Headers({ accept: 'text/html,*/*' })), true);
+    assert.equal(
+      isPlainPost(new Headers({ accept: 'application/json' })),
+      false,
+    );
+  });
+});

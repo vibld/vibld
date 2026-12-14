@@ -13,6 +13,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
 
+import { CURATION } from '@vibld/ai/catalog-curation';
 import type { StyleCard } from '@vibld/ai/style-gallery';
 
 import {
@@ -89,6 +90,7 @@ afterEach(() => {
 async function mount(props: {
   value?: string | null;
   active?: boolean;
+  prompt?: string;
   loader?: () => Promise<StyleCardsResult>;
 }) {
   const container = document.createElement('div');
@@ -102,6 +104,7 @@ async function mount(props: {
         value={value}
         onChange={(id) => changes.push(id)}
         disabled={false}
+        prompt={props.prompt ?? ''}
         loader={props.loader ?? loaded(CARDS)}
       />,
     );
@@ -155,6 +158,51 @@ async function mount(props: {
     },
   };
 }
+
+describe('the starting styles (D250)', () => {
+  const SEEDED = [
+    card({ id: 'warm-trust', name: 'Warm trust' }),
+    card({ id: 'editorial-calm', name: 'Editorial calm' }),
+    ...CARDS,
+  ];
+
+  it('come first, in their own row, with the one the description fits suggested', async () => {
+    const view = await mount({
+      loader: loaded(SEEDED),
+      prompt: 'Compliance software for small businesses',
+    });
+    const row = view.container.querySelector('.gallery__grid--seeds')!;
+    const names = [...row.querySelectorAll('.gallery__name')].map(
+      (n) => n.textContent,
+    );
+    assert.deepEqual(names, ['Editorial calmSuggested', 'Warm trust']);
+  });
+
+  it('are left out of the grid below, so each shows once', async () => {
+    const view = await mount({ loader: loaded(SEEDED) });
+    const names = [...view.container.querySelectorAll('.gallery__name')].map(
+      (n) => n.textContent,
+    );
+    assert.equal(names.filter((n) => n === 'Warm trust').length, 1);
+    assert.equal(names.filter((n) => n === 'Editorial calm').length, 1);
+  });
+
+  it('suggest nothing when the description fits none', async () => {
+    const view = await mount({ loader: loaded(SEEDED), prompt: 'a bakery' });
+    assert.equal(view.container.querySelector('.gallery__tag'), null);
+  });
+
+  it('show the saved one as chosen when a project is reopened', async () => {
+    const view = await mount({
+      loader: loaded(SEEDED),
+      value: 'editorial-calm',
+    });
+    const row = view.container.querySelector('.gallery__grid--seeds')!;
+    const pressed = row.querySelector('[aria-pressed="true"]')!;
+    assert.match(pressed.textContent!, /Editorial calm/);
+    assert.equal(view.changes.length, 0, 'kept, not cleared');
+  });
+});
 
 describe('the style gallery picker', () => {
   it('loads nothing until it is opened', async () => {
@@ -239,6 +287,19 @@ describe('the style gallery picker', () => {
     const view = await mount({ value: 'removed-since' });
     assert.ok(view.changes.length > 0);
     assert.ok(view.changes.every((change) => change === null));
+  });
+
+  it('keeps a hidden style a project chose, but offers it to nobody new', async () => {
+    const view = await mount({
+      value: 'retired',
+      loader: loaded([
+        ...CARDS,
+        card({ id: 'retired', name: 'Retired', hidden: true }),
+      ]),
+    });
+    assert.deepEqual(view.changes, []);
+    assert.match(view.container.textContent!, /Building in Retired\./);
+    assert.ok(!view.cards().some((c) => c.textContent!.includes('Retired')));
   });
 
   it('says so when this copy has no gallery', async () => {
@@ -576,10 +637,19 @@ describe('writing the gallery into the build', () => {
       const source = join(dir, 'source.json');
       writeFileSync(source, data!);
       const count = writeStyleGalleryAssets(dir, source);
-      assert.equal(count, 1342);
+      assert.equal(count, 1348);
       const root = join(dir, '_style-gallery');
       const cards = JSON.parse(readFileSync(join(root, 'cards.json'), 'utf8'));
+      // Every style keeps its card and its own file; the hidden ones (D253)
+      // are marked, so the picker offers them to nobody new.
       assert.equal(cards.length, count);
+      assert.deepEqual(
+        cards
+          .filter((c: StyleCard) => c.hidden)
+          .map((c: StyleCard) => c.id)
+          .sort(),
+        Object.keys(CURATION.styles).sort(),
+      );
       assert.equal(readdirSync(join(root, 'styles')).length, count);
       const baseline = JSON.parse(
         readFileSync(join(root, 'baseline.json'), 'utf8'),

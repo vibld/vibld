@@ -104,6 +104,16 @@ export default function Configuration() {
         builder looks up that App’s installation page from the App ID and key;
         the repository’s README, under “Pushing to GitHub”, has the steps.
       </p>
+      <p>
+        <code>SUPABASE_OAUTH_CLIENT_ID</code> and{' '}
+        <code>SUPABASE_OAUTH_CLIENT_SECRET</code>, secrets, are your own
+        Supabase OAuth app, made at supabase.com/dashboard/org/_/apps with the
+        redirect URL{' '}
+        <code>https://&lt;your app host&gt;/api/supabase/callback</code>. With
+        both, the Keys tab offers Connect Supabase, so an owner signs in to
+        Supabase and picks a project instead of pasting an access token. Without
+        them the paste still works.
+      </p>
 
       <h2>Sign-in</h2>
       <ul>

@@ -5,7 +5,12 @@ import { Lockup } from './Mark.tsx';
 import { DOC_TRACKS, LEGAL_DOCS, PRODUCT_PAGES, SITE } from '../site';
 
 /** The pages the header lists at full width. The menu lists them all. */
-const HEADER_PAGES = PRODUCT_PAGES.filter((page) => page.path !== '/use-cases');
+const HEADER_PAGES = PRODUCT_PAGES.filter(
+  (page) =>
+    page.path !== '/use-cases' &&
+    page.path !== '/for' &&
+    page.path !== '/compare',
+);
 
 /**
  * The skip link is the first thing in the tab order on every page. Without it
@@ -140,6 +145,11 @@ export function SiteFooter() {
               Built by{' '}
               <a href={SITE.founder.url} rel="author">
                 {SITE.founder.name}
+              </a>
+            </p>
+            <p>
+              <a href={SITE.googlePreferredSourceUrl}>
+                Add vibld as a preferred source on Google
               </a>
             </p>
           </div>

@@ -31,6 +31,7 @@ import type {
   WorkflowParams,
 } from '../worker/generation-run.ts';
 import { D1GenerationStore } from '../worker/generation-store.ts';
+import { referenceImageKey } from '../worker/reference-images.ts';
 import {
   BOUNDED_BUILD_INPUT_CHARS,
   BUILD_INPUT_CHARS,
@@ -669,5 +670,34 @@ describe('what a bounded build may spend', () => {
       trace.cachedInputTokens > 0,
       'the shared prefix was never read from cache',
     );
+  });
+});
+
+describe('a build with reference screenshots (D251)', () => {
+  it('sends them with the outline step, read from where they were uploaded', async () => {
+    const store = newStore();
+    const bucket = new InMemoryR2Bucket();
+    const id = '0f8fad5b-d9cb-469f-a165-70867728950e';
+    await bucket.put(
+      referenceImageKey('user_abc', id),
+      new Uint8Array([0x89, 0x50, 0x4e, 0x47]),
+      { httpMetadata: { contentType: 'image/png' } },
+    );
+    const client = createScriptedBuildClient(companySite());
+    const run = params({ referenceImages: [{ id, takeFrom: 'hero layout' }] });
+    const steps = durableSteps();
+    await buildInSteps(
+      { client, store: () => store, referenceBucket: bucket },
+      run,
+      steps.step,
+    );
+    const [outline, ...rest] = client.requests;
+    assert.deepEqual(outline!.images, [
+      { mediaType: 'image/png', data: 'iVBORw==' },
+    ]);
+    assert.match(outline!.prompt, /Reference 1: take the hero layout\./);
+    for (const request of rest) assert.equal(request.images, undefined);
+    // Never in a step's stored result: the bytes are read inside the step.
+    assert.ok(!JSON.stringify([...steps.stored.values()]).includes('iVBORw'));
   });
 });

@@ -407,6 +407,16 @@ export function PlanFacts() {
         </dd>
       </div>
       <div>
+        <dt>Event pass</dt>
+        <dd>
+          {priceLabel(PLANS.eventPass.priceCents)} one time, for one site:{' '}
+          {PLANS.eventPass.months} months on your own domain, private if you
+          want it, with {dollars(PLANS.eventPass.creditCents)} of model spend
+          and no subscription. It does not count toward the Free plan’s{' '}
+          {PLANS.free.activeProjects} active projects.
+        </dd>
+      </div>
+      <div>
         <dt>Per run</dt>
         <dd>
           Reserves its worst case up front, then you are charged what it

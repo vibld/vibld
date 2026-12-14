@@ -320,6 +320,15 @@ describe('what a project remembers about how it is built', () => {
     assert.equal(session.getState().galleryColors, null);
   });
 
+  it('puts back a starting style a project saved, selected as it was (D250)', async () => {
+    const session = createSession({ projectIds: [], bases: [] });
+    session.setGalleryStyle('editorial-calm');
+    const { galleryStyle, style } = session.settings();
+    const reopened = createSession({ projectIds: [], bases: [] });
+    await reopened.restore(project({ style, galleryStyle }));
+    assert.equal(reopened.getState().galleryStyle, 'editorial-calm');
+  });
+
   it('puts back the gallery style a project saved', async () => {
     const session = createSession({ projectIds: [], bases: [] });
     await session.restore(project({ galleryStyle: 'vinepool' }));

@@ -75,6 +75,7 @@ const PLANS: PurchaseOption[] = [
   { kind: 'subscription', tier: 'ship', interval: 'monthly' },
   { kind: 'subscription', tier: 'ship', interval: 'annual' },
   { kind: 'topup' },
+  { kind: 'event-pass', projectId: 'proj_1' },
 ];
 
 /**
@@ -94,7 +95,9 @@ describe('Checkout asks Stripe for no tax (L15)', () => {
     const label =
       option.kind === 'topup'
         ? 'a top-up'
-        : `${option.tier} ${option.interval}`;
+        : option.kind === 'event-pass'
+          ? 'an Event pass'
+          : `${option.tier} ${option.interval}`;
     it(`sends no tax parameter for ${label}`, async () => {
       const { stripe, sessions } = fakeStripe();
       await createCheckoutSession(

@@ -90,6 +90,35 @@ describe('a template card’s mocked homepage (D106)', () => {
   });
 });
 
+describe('a design made around one image (D264)', () => {
+  it('draws its card over that image, with its own words', async () => {
+    const { existsSync } = await import('node:fs');
+    const publicDir = new URL('../public', import.meta.url).pathname;
+    const generic = () => 'sans-serif';
+    const withImage = DESIGN_TEMPLATES.filter((t) => t.hero);
+    assert.equal(withImage.length, 24);
+    for (const t of withImage) {
+      const spec = previewSpec(t, generic);
+      assert.equal(spec.headline, t.hero!.headline, t.id);
+      assert.equal(spec.cta, t.hero!.cta, t.id);
+      assert.ok(spec.image, t.id);
+      const files = [
+        spec.image.src,
+        ...spec.image.srcSet.split(', ').map((entry) => entry.split(' ')[0]!),
+      ];
+      for (const file of files)
+        assert.ok(existsSync(publicDir + file), `${t.id}: ${file}`);
+      assert.match(spec.image.srcSet, / 2688w$/, t.id);
+    }
+  });
+
+  it('leaves every other design drawn from its layout', () => {
+    const generic = () => 'sans-serif';
+    for (const t of DESIGN_TEMPLATES.filter((t) => !t.hero).slice(0, 50))
+      assert.equal(previewSpec(t, generic).image, undefined, t.id);
+  });
+});
+
 describe('each template’s share image (D106)', () => {
   it('exists for every page that names one', async () => {
     const { existsSync } = await import('node:fs');

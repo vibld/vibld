@@ -5,6 +5,7 @@ import {
   createProject,
   deleteProject,
   duplicateProject,
+  editProjectFiles,
   fetchCheckpoints,
   listProjects,
   openProject,
@@ -264,5 +265,55 @@ describe('the checkpoint history (D152)', () => {
     assert.ok(!refused.ok);
     assert.equal(refused.failure.kind, 'changed');
     assert.match(refused.failure.message, /changed since/);
+  });
+});
+
+describe('editing files without a build (D190, D209)', () => {
+  it('writes the files against their base, and answers with the code', async () => {
+    const { calls, deps } = server(() =>
+      reply({ snapshot: { revision: 'r2', files: [] } }),
+    );
+    const written = await editProjectFiles(
+      'p1',
+      { base: 'r1', files: [{ path: 'src/App.tsx', content: 'x' }] },
+      deps,
+    );
+    assert.ok(written.ok);
+    assert.equal(written.value.revision, 'r2');
+    assert.equal(calls[0]!.url, '/api/projects/p1/files');
+    assert.equal(calls[0]!.method, 'PUT');
+    assert.deepEqual(calls[0]!.body, {
+      base: 'r1',
+      files: [{ path: 'src/App.tsx', content: 'x' }],
+    });
+  });
+
+  it('reads a stale base as changed, and a running build as its own refusal', async () => {
+    const stale = await editProjectFiles(
+      'p1',
+      { base: 'r1', files: [] },
+      server(() =>
+        reply(
+          {
+            error: 'This project has changed since its files were read.',
+            code: 'checkpoint-moved',
+            current: 'r3',
+          },
+          409,
+        ),
+      ).deps,
+    );
+    assert.ok(!stale.ok);
+    assert.equal(stale.failure.kind, 'changed');
+    const busy = await editProjectFiles(
+      'p1',
+      { base: 'r1', files: [] },
+      server(() =>
+        reply({ error: 'A build is still running in this project.' }, 409),
+      ).deps,
+    );
+    assert.ok(!busy.ok);
+    assert.equal(busy.failure.kind, 'failed');
+    assert.match(busy.failure.message, /still running/);
   });
 });

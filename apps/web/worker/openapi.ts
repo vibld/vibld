@@ -7,9 +7,12 @@
  * router does not have.
  */
 
+import { ANY_KEY_NAME_PATTERN, PAY_KEY_NAME_PATTERN } from '@vibld/core';
+
 /** Routes the router has that are not part of the public description. */
 export const UNDESCRIBED: Readonly<Record<string, string>> = {
   '/api/github/callback': 'a redirect target GitHub sends a browser to',
+  '/api/supabase/callback': 'a redirect target Supabase sends a browser to',
   '/api/github/webhook': "GitHub's own delivery, signed by GitHub",
   '/api/stripe/webhook': "Stripe's own delivery, signed by Stripe",
 };
@@ -21,7 +24,7 @@ export const OPENAPI = {
     version: '0.1.0',
     summary: 'The HTTP API the vibld builder at app.vibld.com runs on.',
     description:
-      'Every route the builder itself calls, except administration, payment and GitHub webhooks, and the GitHub sign-in callback. A request signs in with the scheme `security` names: on app.vibld.com, the session token Clerk issues to a person signed in there, sent as `Authorization: Bearer`. Routes that build, preview, publish or spend also need an invitation to the beta: without one they answer 403 with `reason: "access-refused"`.',
+      'Every route the builder itself calls, except administration, payment and GitHub webhooks, and the GitHub and Supabase sign-in callbacks. A request signs in with the scheme `security` names: on app.vibld.com, the session token Clerk issues to a person signed in there, sent as `Authorization: Bearer`. Routes that build, preview, publish or spend also need an invitation to the beta: without one they answer 403 with `reason: "access-refused"`.',
     contact: {
       name: 'vibld',
       url: 'https://vibld.com',
@@ -823,7 +826,7 @@ export const OPENAPI = {
         summary:
           'Start a Stripe Checkout session for a plan subscription or a top-up and return its URL.',
         description:
-          'Behind the invite gate. Send either `{ "topup": true }` or `{ "tier", "interval" }`; when `topup` is `true` the other fields are ignored. Stripe returns the browser to `/billing/success?session_id=...` or `/billing/cancelled` on this origin.',
+          'Behind the invite gate. Send `{ "topup": true }`, `{ "eventPass": { "projectId" } }` or `{ "tier", "interval" }`; when `topup` is `true` the other fields are ignored. An Event pass for a project the caller does not own answers 404. Stripe returns the browser to `/billing/success?session_id=...` or `/billing/cancelled` on this origin.',
         tags: ['Billing'],
         security: [
           {
@@ -2150,6 +2153,139 @@ export const OPENAPI = {
         responses: {
           '200': {
             description: 'The API is answering.',
+          },
+        },
+      },
+    },
+    '/api/reference-images': {
+      post: {
+        operationId: 'uploadReferenceImage',
+        summary: 'Upload one screenshot for the next build to read (D251).',
+        description:
+          "Behind the invite gate. The body is the raw file: PNG, JPEG or WebP, at most 4 MB, its type decided by sniffing the bytes. Stored for the caller only, named by a build's `referenceImages`, and deleted when that build ends or a day after upload if no build used it. Not part of the media library.",
+        tags: ['Media'],
+        security: [
+          {
+            clerk: [],
+          },
+        ],
+        parameters: [],
+        requestBody: {
+          required: true,
+          content: {
+            'image/*': {
+              schema: {},
+            },
+            'application/octet-stream': {
+              schema: {},
+            },
+          },
+        },
+        responses: {
+          '201': {
+            description: 'Stored.',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['id', 'mediaType'],
+                  properties: {
+                    id: {
+                      type: 'string',
+                      format: 'uuid',
+                    },
+                    mediaType: {
+                      type: 'string',
+                      enum: ['image/png', 'image/jpeg', 'image/webp'],
+                    },
+                  },
+                },
+              },
+            },
+          },
+          '400': {
+            description: 'The body is empty.',
+            content: {
+              'application/json': {
+                schema: {
+                  $ref: '#/components/schemas/Error',
+                },
+              },
+            },
+          },
+          '401': {
+            description:
+              'No usable identity: the request carries none of the sign-in its `security` names (reason `not-signed-in`).',
+            content: {
+              'application/json': {
+                schema: {
+                  $ref: '#/components/schemas/RefusalError',
+                },
+              },
+            },
+          },
+          '403': {
+            description:
+              'Cross-site Origin (plain error, no reason), or an identity refusal. Also the invite gate: a signed-in caller who has not been invited gets `accessRefused: true` and reason `access-refused`.',
+            content: {
+              'application/json': {
+                schema: {
+                  $ref: '#/components/schemas/RefusalError',
+                },
+              },
+            },
+          },
+          '405': {
+            description: 'A method other than POST.',
+            content: {
+              'application/json': {
+                schema: {
+                  $ref: '#/components/schemas/Error',
+                },
+              },
+            },
+          },
+          '413': {
+            description: 'Over 4 MB.',
+            content: {
+              'application/json': {
+                schema: {
+                  $ref: '#/components/schemas/Error',
+                },
+              },
+            },
+          },
+          '415': {
+            description: 'Not a PNG, JPEG or WebP image.',
+            content: {
+              'application/json': {
+                schema: {
+                  $ref: '#/components/schemas/Error',
+                },
+              },
+            },
+          },
+          '429': {
+            description:
+              'Too many uploads in a short time, or 30 uploads already waiting for a build.',
+            content: {
+              'application/json': {
+                schema: {
+                  $ref: '#/components/schemas/Error',
+                },
+              },
+            },
+          },
+          '503': {
+            description:
+              'Storage is not configured for this deployment, or the account could not be checked.',
+            content: {
+              'application/json': {
+                schema: {
+                  $ref: '#/components/schemas/Error',
+                },
+              },
+            },
           },
         },
       },
@@ -4455,6 +4591,1667 @@ export const OPENAPI = {
         },
       },
     },
+    '/api/projects/{id}/site/move': {
+      parameters: [
+        {
+          name: 'id',
+          in: 'path',
+          required: true,
+          description:
+            'The project id. An id that does not match the pattern, or names a project the caller does not own, is answered 404 (never 403).',
+          schema: {
+            type: 'string',
+            pattern: '^[A-Za-z0-9_-]{1,128}$',
+          },
+        },
+      ],
+      post: {
+        operationId: 'moveSiteAddress',
+        summary: "Move one of the caller's site addresses onto this project.",
+        description:
+          'D238. The project takes the address. The project it came from has its site taken down; if this project had an address of its own, that one goes to the other project, taken down too. Nothing is published: `POST /api/publish` for this project then puts it up at the address. Custom domains stay with their projects.',
+        tags: ['Projects'],
+        security: [{ clerk: [] }],
+        parameters: [],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['slug'],
+                properties: {
+                  slug: {
+                    type: 'string',
+                    description:
+                      "The address to move, as in <slug>.vibld-preview.dev. It must be one of the caller's.",
+                  },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          '200': {
+            description:
+              "Moved. `site` is this project's site at its new address, down until it is published; `fromProjectId` is the project it came from; `displaced` is this project's previous address, now the other project's, or null.",
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['site', 'fromProjectId', 'displaced'],
+                  properties: {
+                    site: { $ref: '#/components/schemas/ProjectSite' },
+                    fromProjectId: { type: 'string' },
+                    displaced: { type: ['string', 'null'] },
+                  },
+                },
+              },
+            },
+          },
+          '400': {
+            description: 'No `slug` given.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+          '401': {
+            description: 'Not signed in.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+          '403': {
+            description:
+              'Cross-site request, no invitation to the beta, or an address that belongs to another account.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+          '404': {
+            description:
+              'No such project of the caller, or no site at that address.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+          '409': {
+            description:
+              'The project is archived, already has that address, a site involved is held by the operator, or the address changed during the move.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+          '429': {
+            description: 'Too many publish requests.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+          '503': {
+            description: 'Publishing is not configured on this deployment.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+        },
+      },
+    },
+    '/api/projects/{id}/forms': {
+      parameters: [
+        {
+          name: 'id',
+          in: 'path',
+          required: true,
+          description:
+            'The project id. An id that does not match the pattern, or names a project the caller does not own, is answered 404 (never 403).',
+          schema: {
+            type: 'string',
+            pattern: '^[A-Za-z0-9_-]{1,128}$',
+          },
+        },
+      ],
+      get: {
+        operationId: 'listFormResponses',
+        summary: "Responses to the forms on the project's published site.",
+        description:
+          'D281. Whether the owner is emailed about new responses, each form with its count and latest response, and one page of responses, newest first. A site posts a form to `/__vibld/forms/<name>` on its own address.',
+        tags: ['Projects'],
+        security: [{ clerk: [] }],
+        parameters: [
+          {
+            name: 'form',
+            in: 'query',
+            required: false,
+            description: 'Only the responses to this form.',
+            schema: { type: 'string', pattern: '^[a-z0-9][a-z0-9-]{0,47}$' },
+          },
+          {
+            name: 'status',
+            in: 'query',
+            required: false,
+            description: 'D304. Only the responses with this status.',
+            schema: { type: 'string', enum: ['new', 'quoted', 'won', 'lost'] },
+          },
+          {
+            name: 'before',
+            in: 'query',
+            required: false,
+            description: 'The `next` cursor of the previous page.',
+            schema: { type: 'string' },
+          },
+          {
+            name: 'limit',
+            in: 'query',
+            required: false,
+            schema: { type: 'integer', minimum: 1, maximum: 200, default: 50 },
+          },
+        ],
+        responses: {
+          '200': {
+            description: 'The inbox.',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['email', 'forms', 'submissions', 'next'],
+                  properties: {
+                    email: { type: 'boolean' },
+                    forms: {
+                      type: 'array',
+                      items: {
+                        type: 'object',
+                        required: ['name', 'count', 'lastAt'],
+                        properties: {
+                          name: { type: 'string' },
+                          count: { type: 'integer' },
+                          lastAt: { type: 'string', format: 'date-time' },
+                        },
+                      },
+                    },
+                    submissions: {
+                      type: 'array',
+                      items: {
+                        type: 'object',
+                        required: [
+                          'id',
+                          'form',
+                          'createdAt',
+                          'slot',
+                          'status',
+                          'data',
+                        ],
+                        properties: {
+                          id: { type: 'string' },
+                          form: { type: 'string' },
+                          createdAt: { type: 'string', format: 'date-time' },
+                          slot: {
+                            type: ['string', 'null'],
+                            description:
+                              'The sign-up sheet option the response took, if the form has limits.',
+                          },
+                          status: {
+                            type: 'string',
+                            enum: ['new', 'quoted', 'won', 'lost'],
+                            description:
+                              "D304. Where the owner has got with it; the builder shows it on a quote form's responses.",
+                          },
+                          data: {
+                            type: 'object',
+                            description:
+                              'Field name to text, or to a list of text where a field repeats.',
+                            additionalProperties: {
+                              oneOf: [
+                                { type: 'string' },
+                                { type: 'array', items: { type: 'string' } },
+                              ],
+                            },
+                          },
+                        },
+                      },
+                    },
+                    next: { type: ['string', 'null'] },
+                  },
+                },
+              },
+            },
+          },
+          '400': {
+            description: 'A form name, status or cursor that is not one.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+          '401': {
+            description: 'Not signed in.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+          '404': {
+            description: 'No such project of the caller.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+          '503': {
+            description: 'Projects are not configured on this deployment.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+        },
+      },
+      patch: {
+        operationId: 'setFormEmail',
+        summary:
+          "Switch the email about new responses on or off, or set a response's status.",
+        description:
+          'D281. `{ "email" }`: on by default, new responses are emailed, at most one email a minute per project, to the address the owner signs in with. D304. `{ "id", "status" }`: marks one response new, quoted, won or lost.',
+        tags: ['Projects'],
+        security: [{ clerk: [] }],
+        parameters: [],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                oneOf: [
+                  {
+                    type: 'object',
+                    required: ['email'],
+                    properties: { email: { type: 'boolean' } },
+                  },
+                  {
+                    type: 'object',
+                    required: ['id', 'status'],
+                    properties: {
+                      id: { type: 'string' },
+                      status: {
+                        type: 'string',
+                        enum: ['new', 'quoted', 'won', 'lost'],
+                      },
+                    },
+                  },
+                ],
+              },
+            },
+          },
+        },
+        responses: {
+          '200': {
+            description: 'Saved.',
+            content: {
+              'application/json': {
+                schema: {
+                  oneOf: [
+                    {
+                      type: 'object',
+                      required: ['email'],
+                      properties: { email: { type: 'boolean' } },
+                    },
+                    {
+                      type: 'object',
+                      required: ['id', 'status'],
+                      properties: {
+                        id: { type: 'string' },
+                        status: {
+                          type: 'string',
+                          enum: ['new', 'quoted', 'won', 'lost'],
+                        },
+                      },
+                    },
+                  ],
+                },
+              },
+            },
+          },
+          '400': {
+            description:
+              '"email" is not true or false, or "status" is not a status.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+          '403': {
+            description: 'A cross-site request.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+          '401': {
+            description: 'Not signed in.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+          '404': {
+            description: 'No such project of the caller.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+          '503': {
+            description: 'Projects are not configured on this deployment.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+        },
+      },
+      delete: {
+        operationId: 'deleteFormResponses',
+        summary: 'Remove one response, or every response to one form.',
+        description: 'D281. Name the response by `id`, or the form by `form`.',
+        tags: ['Projects'],
+        security: [{ clerk: [] }],
+        parameters: [
+          {
+            name: 'id',
+            in: 'query',
+            required: false,
+            schema: { type: 'string' },
+          },
+          {
+            name: 'form',
+            in: 'query',
+            required: false,
+            description: 'Only the responses to this form.',
+            schema: { type: 'string', pattern: '^[a-z0-9][a-z0-9-]{0,47}$' },
+          },
+        ],
+        responses: {
+          '200': {
+            description: 'Removed, or there was nothing to remove.',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['ok'],
+                  properties: { ok: { type: 'boolean' } },
+                },
+              },
+            },
+          },
+          '400': {
+            description: 'Neither a response nor a form was named.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+          '403': {
+            description: 'A cross-site request.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+          '401': {
+            description: 'Not signed in.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+          '404': {
+            description: 'No such project of the caller.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+          '503': {
+            description: 'Projects are not configured on this deployment.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+        },
+      },
+    },
+    '/api/projects/{id}/forms/export': {
+      parameters: [
+        {
+          name: 'id',
+          in: 'path',
+          required: true,
+          description:
+            'The project id. An id that does not match the pattern, or names a project the caller does not own, is answered 404 (never 403).',
+          schema: {
+            type: 'string',
+            pattern: '^[A-Za-z0-9_-]{1,128}$',
+          },
+        },
+      ],
+      get: {
+        operationId: 'exportFormResponses',
+        summary: "Every response to the site's forms, as a file.",
+        description:
+          'D281. CSV (the default) with one column per field, or JSON with `format=json`, oldest first, as a download. In the CSV a value starting with = + - or @ is set off with an apostrophe so a spreadsheet does not run it.',
+        tags: ['Projects'],
+        security: [{ clerk: [] }],
+        parameters: [
+          {
+            name: 'form',
+            in: 'query',
+            required: false,
+            description: 'Only the responses to this form.',
+            schema: { type: 'string', pattern: '^[a-z0-9][a-z0-9-]{0,47}$' },
+          },
+          {
+            name: 'format',
+            in: 'query',
+            required: false,
+            schema: { type: 'string', enum: ['csv', 'json'], default: 'csv' },
+          },
+        ],
+        responses: {
+          '200': {
+            description: 'The file.',
+            content: {
+              'text/csv': { schema: { type: 'string' } },
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['responses'],
+                  properties: {
+                    responses: {
+                      type: 'array',
+                      items: {
+                        type: 'object',
+                        required: ['id', 'form', 'createdAt', 'slot', 'data'],
+                        properties: {
+                          id: { type: 'string' },
+                          form: { type: 'string' },
+                          createdAt: { type: 'string', format: 'date-time' },
+                          slot: {
+                            type: ['string', 'null'],
+                            description:
+                              'The sign-up sheet option the response took, if the form has limits.',
+                          },
+                          data: {
+                            type: 'object',
+                            description:
+                              'Field name to text, or to a list of text where a field repeats.',
+                            additionalProperties: {
+                              oneOf: [
+                                { type: 'string' },
+                                { type: 'array', items: { type: 'string' } },
+                              ],
+                            },
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+          '400': {
+            description: 'A form name or format that is not one.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+          '401': {
+            description: 'Not signed in.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+          '404': {
+            description: 'No such project of the caller.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+          '503': {
+            description: 'Projects are not configured on this deployment.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+        },
+      },
+    },
+    '/api/projects/{id}/payments': {
+      parameters: [
+        {
+          name: 'id',
+          in: 'path',
+          required: true,
+          description:
+            'The project id. An id that does not match the pattern, or names a project the caller does not own, is answered 404 (never 403).',
+          schema: {
+            type: 'string',
+            pattern: '^[A-Za-z0-9_-]{1,128}$',
+          },
+        },
+      ],
+      get: {
+        operationId: 'listProjectPayments',
+        summary:
+          "The project's visitor payments and the owner's Stripe account.",
+        description:
+          "D282. The owner's connected Stripe account as Stripe reports it now, vibld's fee on each payment for the owner's plan (D286: 1 on Free, 0 on a paid plan), and each payment with its link. `available` is false where this deployment does not take payments yet.",
+        tags: ['Projects'],
+        security: [{ clerk: [] }],
+        parameters: [],
+        responses: {
+          '200': {
+            description: "The project's payments.",
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['available', 'account', 'feePercent', 'items'],
+                  properties: {
+                    available: { type: 'boolean' },
+                    account: {
+                      type: 'object',
+                      required: [
+                        'connected',
+                        'chargesEnabled',
+                        'detailsSubmitted',
+                      ],
+                      properties: {
+                        connected: { type: 'boolean' },
+                        chargesEnabled: { type: 'boolean' },
+                        detailsSubmitted: { type: 'boolean' },
+                      },
+                    },
+                    feePercent: { type: 'number' },
+                    items: {
+                      type: 'array',
+                      items: {
+                        type: 'object',
+                        required: ['name', 'label', 'amountCents', 'url'],
+                        properties: {
+                          name: {
+                            type: 'string',
+                            pattern: PAY_KEY_NAME_PATTERN.source,
+                          },
+                          label: { type: 'string', maxLength: 80 },
+                          amountCents: {
+                            type: ['integer', 'null'],
+                            minimum: 100,
+                            maximum: 1000000,
+                            description:
+                              'In US cents. Null: the visitor chooses the amount.',
+                          },
+                          url: {
+                            type: 'string',
+                            format: 'uri',
+                            description:
+                              'The payment link, `/api/pay/{id}`. It keeps its address while the payment exists.',
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+          '401': {
+            description: 'Not signed in.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+          '404': {
+            description: 'No such project of the caller.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+          '503': {
+            description: 'Projects are not configured on this deployment.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+        },
+      },
+      post: {
+        operationId: 'setProjectPayment',
+        summary: "Set or replace one of the project's payments.",
+        description:
+          "D282. A label and a fixed amount, or `amountCents: null` for an amount the visitor chooses. The payment's link reaches the site's code as the browser key `name` when the project is previewed or published. Replacing a payment keeps its link. Needs an invitation to the beta.",
+        tags: ['Projects'],
+        security: [{ clerk: [] }],
+        parameters: [],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['name', 'label'],
+                properties: {
+                  name: {
+                    type: 'string',
+                    pattern: PAY_KEY_NAME_PATTERN.source,
+                  },
+                  label: { type: 'string', minLength: 1, maxLength: 80 },
+                  amountCents: {
+                    type: ['integer', 'null'],
+                    minimum: 100,
+                    maximum: 1000000,
+                  },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          '200': {
+            description: 'Saved.',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['item'],
+                  properties: {
+                    item: {
+                      type: 'object',
+                      required: ['name', 'label', 'amountCents', 'url'],
+                      properties: {
+                        name: {
+                          type: 'string',
+                          pattern: PAY_KEY_NAME_PATTERN.source,
+                        },
+                        label: { type: 'string', maxLength: 80 },
+                        amountCents: {
+                          type: ['integer', 'null'],
+                          minimum: 100,
+                          maximum: 1000000,
+                          description:
+                            'In US cents. Null: the visitor chooses the amount.',
+                        },
+                        url: {
+                          type: 'string',
+                          format: 'uri',
+                          description:
+                            'The payment link, `/api/pay/{id}`. It keeps its address while the payment exists.',
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+          '400': {
+            description: 'A name, label or amount that is not allowed.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+          '401': {
+            description: 'Not signed in.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+          '403': {
+            description: 'A cross-site request, or no invitation to the beta.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+          '404': {
+            description: 'No such project of the caller.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+          '409': {
+            description: 'The project already takes 20 payments.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+          '415': {
+            description: 'The body is not JSON.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+        },
+      },
+      delete: {
+        operationId: 'removeProjectPayment',
+        summary: "Remove one of the project's payments.",
+        description: 'D282. Its link stops working at once.',
+        tags: ['Projects'],
+        security: [{ clerk: [] }],
+        parameters: [
+          {
+            name: 'name',
+            in: 'query',
+            required: true,
+            schema: { type: 'string', pattern: PAY_KEY_NAME_PATTERN.source },
+          },
+        ],
+        responses: {
+          '200': {
+            description: 'Removed, or there was none by that name.',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['ok'],
+                  properties: { ok: { type: 'boolean', const: true } },
+                },
+              },
+            },
+          },
+          '400': {
+            description: 'Not a payment name.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+          '401': {
+            description: 'Not signed in.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+          '404': {
+            description: 'No such project of the caller.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+        },
+      },
+    },
+    '/api/payments/connect': {
+      post: {
+        operationId: 'connectPayments',
+        summary:
+          'Connect a Stripe account to take visitor payments, or finish connecting it.',
+        description:
+          "D282, D287. Creates the caller's Stripe account on first use (one per vibld account, controlled by its owner: Stripe's own dashboard and pricing) and answers with Stripe's onboarding link, which returns to the project in the builder. Needs an invitation to the beta.",
+        tags: ['Projects'],
+        security: [{ clerk: [] }],
+        parameters: [],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['projectId'],
+                properties: { projectId: { type: 'string' } },
+              },
+            },
+          },
+        },
+        responses: {
+          '200': {
+            description: "Stripe's onboarding link.",
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['url'],
+                  properties: { url: { type: 'string', format: 'uri' } },
+                },
+              },
+            },
+          },
+          '401': {
+            description: 'Not signed in.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+          '403': {
+            description: 'A cross-site request, or no invitation to the beta.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+          '404': {
+            description: 'No such project of the caller.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+          '503': {
+            description: 'Payments are not set up on this deployment yet.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+        },
+      },
+    },
+    '/api/pay/{id}': {
+      parameters: [
+        {
+          name: 'id',
+          in: 'path',
+          required: true,
+          description: 'The payment id from its link.',
+          schema: { type: 'string', pattern: '^pay_[a-z0-9]{20}$' },
+        },
+      ],
+      get: {
+        operationId: 'payOnSite',
+        summary: 'A visitor on a published site paying its owner.',
+        description:
+          "D282, D286. No sign-in: this is the link a site's code holds. Redirects to Stripe Checkout on the owner's account. For an amount the visitor chooses, `amount` is in US dollars; without it the answer is a page asking for one. Answers with an HTML page, never JSON.",
+        tags: ['Projects'],
+        security: [],
+        parameters: [
+          {
+            name: 'amount',
+            in: 'query',
+            required: false,
+            description:
+              'In US dollars, such as 25 or 25.50, from $1 to $10,000.',
+            schema: { type: 'string' },
+          },
+        ],
+        responses: {
+          '200': {
+            description: 'A page asking for the amount.',
+            content: { 'text/html': { schema: { type: 'string' } } },
+          },
+          '303': { description: 'On to Stripe Checkout.' },
+          '400': {
+            description: 'An amount that is not allowed, with the page again.',
+            content: { 'text/html': { schema: { type: 'string' } } },
+          },
+          '404': {
+            description: 'No such payment.',
+            content: { 'text/html': { schema: { type: 'string' } } },
+          },
+          '429': {
+            description: 'Too many payments started from this address.',
+            content: { 'text/html': { schema: { type: 'string' } } },
+          },
+          '503': {
+            description: 'The site is not taking payments now.',
+            content: { 'text/html': { schema: { type: 'string' } } },
+          },
+        },
+      },
+    },
+    '/api/projects/{id}/keys': {
+      parameters: [
+        {
+          name: 'id',
+          in: 'path',
+          required: true,
+          description:
+            'The project id. An id that does not match the pattern, or names a project the caller does not own, is answered 404 (never 403).',
+          schema: {
+            type: 'string',
+            pattern: '^[A-Za-z0-9_-]{1,128}$',
+          },
+        },
+      ],
+      get: {
+        operationId: 'listProjectKeys',
+        summary: "The project's keys for third-party services.",
+        description:
+          'D193. Each key by name, with the last four characters of its value. No value is ever returned. `available` is false where this deployment has no encryption key set, and nothing can be stored.',
+        tags: ['Projects'],
+        security: [{ clerk: [] }],
+        parameters: [],
+        responses: {
+          '200': {
+            description: "The project's keys.",
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['available', 'keys'],
+                  properties: {
+                    available: { type: 'boolean' },
+                    keys: {
+                      type: 'array',
+                      items: {
+                        type: 'object',
+                        required: ['name', 'last4', 'updatedAt'],
+                        properties: {
+                          name: { type: 'string' },
+                          last4: { type: 'string' },
+                          updatedAt: { type: 'string', format: 'date-time' },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+          '401': {
+            description: 'Not signed in.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+          '404': {
+            description: 'No such project of the caller.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+          '503': {
+            description: 'Projects are not configured on this deployment.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+        },
+      },
+      post: {
+        operationId: 'setProjectKey',
+        summary: "Set or replace one of the project's keys.",
+        description:
+          "D193. Stored encrypted, never written into the project's files. A browser key (a `VITE_` name, which the site's code can read and its visitors can see) is given to the sandbox as `.env.local` when the project is previewed or published. A secret key (any other name but `SUPABASE_`) and `SUPABASE_ACCESS_TOKEN` go only to the owner's own Supabase project, by `/api/projects/{id}/supabase/sync` (D232).",
+        tags: ['Projects'],
+        security: [{ clerk: [] }],
+        parameters: [],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['name', 'value'],
+                properties: {
+                  name: {
+                    type: 'string',
+                    pattern: ANY_KEY_NAME_PATTERN.source,
+                  },
+                  value: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 8192,
+                    description:
+                      "A browser key's value is at most 2048 characters of letters, digits and . _ ~ : / ? & = + % @ , ! * -. A secret key or the connection may be any text without control characters other than tab and line breaks, up to 8192 characters.",
+                  },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          '200': {
+            description: 'Stored. The key as listed, without its value.',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['key'],
+                  properties: {
+                    key: {
+                      type: 'object',
+                      required: ['name', 'last4', 'updatedAt'],
+                      properties: {
+                        name: { type: 'string' },
+                        last4: { type: 'string' },
+                        updatedAt: { type: 'string', format: 'date-time' },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+          '400': {
+            description: 'A name or value that is not allowed.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+          '401': {
+            description: 'Not signed in.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+          '403': {
+            description: 'Cross-site request, or no invitation to the beta.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+          '404': {
+            description: 'No such project of the caller.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+          '409': {
+            description: 'The project already holds 20 keys.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+          '503': {
+            description: 'Keys are not set up on this deployment.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+        },
+      },
+      delete: {
+        operationId: 'removeProjectKey',
+        summary: "Remove one of the project's keys.",
+        description:
+          "D193. The next preview or publish of the project goes without it. A secret key is also removed from the owner's Supabase project, where it is connected.",
+        tags: ['Projects'],
+        security: [{ clerk: [] }],
+        parameters: [
+          {
+            name: 'name',
+            in: 'query',
+            required: true,
+            schema: { type: 'string', pattern: ANY_KEY_NAME_PATTERN.source },
+          },
+        ],
+        responses: {
+          '200': {
+            description: 'Removed, or there was no such key.',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['ok'],
+                  properties: { ok: { type: 'boolean' } },
+                },
+              },
+            },
+          },
+          '400': {
+            description: 'A name that is not allowed.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+          '401': {
+            description: 'Not signed in.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+          '403': {
+            description: 'Cross-site request.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+          '404': {
+            description: 'No such project of the caller.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+          '503': {
+            description: 'Projects are not configured on this deployment.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+        },
+      },
+    },
+    '/api/projects/{id}/supabase/sync': {
+      parameters: [
+        {
+          name: 'id',
+          in: 'path',
+          required: true,
+          schema: { type: 'string' },
+        },
+      ],
+      post: {
+        operationId: 'syncProjectSupabase',
+        summary: "Bring the owner's Supabase project up to date with the code.",
+        description:
+          "D232, D234. With the project's `VITE_SUPABASE_URL` and `SUPABASE_ACCESS_TOKEN` keys: sets its secret keys as Edge Function secrets, runs each migration in `supabase/migrations` the database has not run (recorded in `supabase_migrations.schema_migrations`, as the Supabase CLI does), lists the `public` tables with row level security off, and deploys each function in `supabase/functions/<name>/index.ts`. Stops at the first step Supabase refuses.",
+        tags: ['Projects'],
+        security: [{ clerk: [] }],
+        parameters: [],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': { schema: { type: 'object' } },
+          },
+        },
+        responses: {
+          '200': {
+            description: 'Synced.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/SupabaseSync' },
+              },
+            },
+          },
+          '401': {
+            description: 'Not signed in.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+          '403': {
+            description: 'Cross-site request, or no invitation to the beta.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+          '404': {
+            description: 'No such project of the caller.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+          '409': {
+            description:
+              'The project has no code yet, or its Supabase keys are not entered.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/SupabaseSync' },
+              },
+            },
+          },
+          '502': {
+            description: 'Supabase refused a step; `error` says which and why.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/SupabaseSync' },
+              },
+            },
+          },
+        },
+      },
+    },
+    '/api/projects/{id}/supabase/connect': {
+      parameters: [
+        {
+          name: 'id',
+          in: 'path',
+          required: true,
+          schema: { type: 'string' },
+        },
+      ],
+      get: {
+        operationId: 'startSupabaseConnect',
+        summary: 'Start Connect Supabase.',
+        description:
+          "D193. Where to send the browser to sign in to Supabase with this deployment's OAuth app, and the `state` to keep and compare when Supabase sends it back to `/api/supabase/callback`, which passes the code on in the URL fragment.",
+        tags: ['Projects'],
+        security: [{ clerk: [] }],
+        parameters: [],
+        responses: {
+          '200': {
+            description: 'Where to go.',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['url', 'state'],
+                  properties: {
+                    url: { type: 'string', format: 'uri' },
+                    state: { type: 'string' },
+                  },
+                },
+              },
+            },
+          },
+          '401': {
+            description: 'Not signed in.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+          '403': {
+            description: 'Cross-site request, or no invitation to the beta.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+          '404': {
+            description: 'No such project of the caller.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+          '503': {
+            description: 'This deployment has no Supabase OAuth app.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+        },
+      },
+      post: {
+        operationId: 'finishSupabaseConnect',
+        summary: 'Finish Connect Supabase.',
+        description:
+          "D193. Exchanges the code Supabase sent back, keeps the grant sealed as the key `SUPABASE_REFRESH_TOKEN`, and answers the owner's Supabase projects.",
+        tags: ['Projects'],
+        security: [{ clerk: [] }],
+        parameters: [],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['code', 'state'],
+                properties: {
+                  code: { type: 'string' },
+                  state: { type: 'string' },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          '200': {
+            description: "Connected; the owner's projects.",
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['projects'],
+                  properties: {
+                    projects: {
+                      type: 'array',
+                      items: {
+                        type: 'object',
+                        required: ['ref', 'name', 'region'],
+                        properties: {
+                          ref: { type: 'string', pattern: '^[a-z]{20}$' },
+                          name: { type: 'string' },
+                          region: { type: 'string' },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+          '400': {
+            description:
+              'The state has expired or is not this caller and project.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+          '401': {
+            description: 'Not signed in.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+          '403': {
+            description: 'Cross-site request, or no invitation to the beta.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+          '404': {
+            description: 'No such project of the caller.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+          '409': {
+            description: 'The project already holds 20 keys.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+          '502': {
+            description: 'Supabase did not accept the code.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+          '503': {
+            description: 'This deployment has no Supabase OAuth app.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+        },
+      },
+    },
+    '/api/projects/{id}/supabase/projects': {
+      parameters: [
+        {
+          name: 'id',
+          in: 'path',
+          required: true,
+          schema: { type: 'string' },
+        },
+      ],
+      get: {
+        operationId: 'listSupabaseProjects',
+        summary: "The owner's Supabase projects.",
+        description:
+          'D193. With the Connect Supabase grant, or a pasted `SUPABASE_ACCESS_TOKEN`.',
+        tags: ['Projects'],
+        security: [{ clerk: [] }],
+        parameters: [],
+        responses: {
+          '200': {
+            description: 'The projects.',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['projects'],
+                  properties: {
+                    projects: {
+                      type: 'array',
+                      items: {
+                        type: 'object',
+                        required: ['ref', 'name', 'region'],
+                        properties: {
+                          ref: { type: 'string', pattern: '^[a-z]{20}$' },
+                          name: { type: 'string' },
+                          region: { type: 'string' },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+          '401': {
+            description: 'Not signed in.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+          '403': {
+            description: 'Cross-site request, or no invitation to the beta.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+          '404': {
+            description: 'No such project of the caller.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+          '409': {
+            description: 'Supabase is not connected.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+          '502': {
+            description:
+              'Supabase refused, or no longer accepts the connection.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+        },
+      },
+      post: {
+        operationId: 'chooseSupabaseProject',
+        summary: "Use one of the owner's Supabase projects.",
+        description:
+          "D193. Sets the keys `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` from the project's address and its anon (or publishable) key, and answers both.",
+        tags: ['Projects'],
+        security: [{ clerk: [] }],
+        parameters: [],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['ref'],
+                properties: {
+                  ref: { type: 'string', pattern: '^[a-z]{20}$' },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          '200': {
+            description: 'The two keys set.',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['keys'],
+                  properties: {
+                    keys: {
+                      type: 'array',
+                      items: {
+                        type: 'object',
+                        required: ['name', 'last4', 'updatedAt'],
+                        properties: {
+                          name: { type: 'string' },
+                          last4: { type: 'string' },
+                          updatedAt: { type: 'string' },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+          '400': {
+            description: 'Not a project ref.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+          '401': {
+            description: 'Not signed in.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+          '403': {
+            description: 'Cross-site request, or no invitation to the beta.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+          '404': {
+            description: 'No such project of the caller.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+          '409': {
+            description:
+              'Supabase is not connected, or the project already holds 20 keys.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+          '502': {
+            description:
+              'Supabase refused, or no longer accepts the connection.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+              },
+            },
+          },
+        },
+      },
+    },
     '/api/projects/{id}/domain': {
       parameters: [
         {
@@ -5094,6 +6891,17 @@ export const OPENAPI = {
               },
             },
           },
+          '422': {
+            description:
+              'A content file the edit writes, or whose schema it writes, does not fit the JSON Schema beside it (`src/content/<name>.json` and `<name>.schema.json`, D218), or is not valid JSON. The error names the file and the first value that does not fit.',
+            content: {
+              'application/json': {
+                schema: {
+                  $ref: '#/components/schemas/Error',
+                },
+              },
+            },
+          },
           '500': {
             description:
               'The files could not be stored under their revision. Nothing was written.',
@@ -5565,7 +7373,8 @@ export const OPENAPI = {
             },
           },
           '422': {
-            description: 'The project did not build.',
+            description:
+              'The project did not build. Reason `already-running` when another build for this account was still running after the route had waited for it (D239): often an earlier publish of the same project whose reply was lost, which `GET /api/projects/{id}/publishes` shows once it lands.',
             content: {
               'application/json': {
                 schema: {
@@ -7465,6 +9274,34 @@ export const OPENAPI = {
             maxLength: 64,
             description: 'A style gallery id (kebab-case).',
           },
+          referenceImages: {
+            type: ['array', 'null'],
+            maxItems: 3,
+            description:
+              "Screenshots uploaded to `/api/reference-images` for this build (D251), each with what to take from it. Sent to the model as image input with the build's first call and deleted when the build ends. Refused for a model that cannot read images.",
+            items: {
+              type: 'object',
+              required: ['id'],
+              additionalProperties: false,
+              properties: {
+                id: {
+                  type: 'string',
+                  format: 'uuid',
+                },
+                takeFrom: {
+                  type: 'string',
+                  enum: [
+                    '',
+                    'hero layout',
+                    'pricing layout',
+                    'social proof layout',
+                    'navigation',
+                    'typography and spacing',
+                  ],
+                },
+              },
+            },
+          },
           galleryColors: {
             oneOf: [
               {
@@ -7713,12 +9550,23 @@ export const OPENAPI = {
       CheckoutRequest: {
         type: 'object',
         description:
-          'Either a top-up (`topup: true`) or a subscription (`tier` and `interval`).',
+          'A top-up (`topup: true`), an Event pass for one project (`eventPass`), or a subscription (`tier` and `interval`).',
         properties: {
           topup: {
             type: 'boolean',
             description:
               'When `true`, buys a top-up and the other fields are ignored.',
+          },
+          eventPass: {
+            type: 'object',
+            description:
+              'Buys an Event pass (D297): 12 months of a custom domain for this project, $8 of model spend, one time.',
+            required: ['projectId'],
+            properties: {
+              projectId: {
+                type: 'string',
+              },
+            },
           },
           tier: {
             type: 'string',
@@ -7737,6 +9585,9 @@ export const OPENAPI = {
                 const: true,
               },
             },
+          },
+          {
+            required: ['eventPass'],
           },
           {
             required: ['tier', 'interval'],
@@ -7960,6 +9811,38 @@ export const OPENAPI = {
           installationId: {
             type: 'integer',
           },
+        },
+      },
+      SupabaseSync: {
+        type: 'object',
+        required: [
+          'ok',
+          'secrets',
+          'migrations',
+          'unprotectedTables',
+          'functions',
+        ],
+        properties: {
+          ok: { type: 'boolean' },
+          ref: { type: 'string', description: 'The Supabase project ref.' },
+          secrets: { type: 'integer', description: 'Secrets set.' },
+          migrations: {
+            type: 'array',
+            items: { type: 'string' },
+            description: 'Migrations run now, by file name.',
+          },
+          unprotectedTables: {
+            type: 'array',
+            items: { type: 'string' },
+            description:
+              'Tables in `public` with row level security off, which any visitor can read and change.',
+          },
+          functions: {
+            type: 'array',
+            items: { type: 'string' },
+            description: 'Functions deployed, by name.',
+          },
+          error: { type: 'string', description: 'What stopped the sync.' },
         },
       },
       Error: {
@@ -8775,6 +10658,11 @@ export const OPENAPI = {
             minLength: 1,
             maxLength: 200,
           },
+          projectId: {
+            type: 'string',
+            description:
+              "The caller's project these files are, whose keys the sandbox is given as `.env.local` (D193). Without it, or for a project that is not the caller's, the preview runs without keys.",
+          },
         },
       },
       PreviewStatus: {
@@ -8865,6 +10753,11 @@ export const OPENAPI = {
             minLength: 1,
             maxLength: 200,
           },
+          projectId: {
+            type: 'string',
+            description:
+              "The caller's project these files are, whose keys the sandbox is given as `.env.local` (D193). Without it, or for a project that is not the caller's, the preview runs without keys.",
+          },
         },
       },
       Project: {
@@ -8885,6 +10778,9 @@ export const OPENAPI = {
           'share',
           'site',
           'seo',
+          'badge',
+          'affiliate',
+          'access',
         ],
         properties: {
           id: {
@@ -8951,6 +10847,66 @@ export const OPENAPI = {
           },
           seo: {
             $ref: '#/components/schemas/ProjectSeo',
+          },
+          badge: {
+            type: 'boolean',
+            description:
+              'Whether the published site shows the "Built with vibld" badge (D237). True unless the owner switched it off. Added to each page as it is served, so a change shows without publishing again.',
+          },
+          affiliate: {
+            type: 'boolean',
+            description:
+              "Whether registry links on the published site carry vibld's affiliate tags, with a disclosure line (D292, D263). True unless the owner switched them off. Applied as each page is served.",
+          },
+          access: {
+            $ref: '#/components/schemas/ProjectAccess',
+          },
+          eventPass: {
+            description:
+              'The Event pass on this project (D297), or null. While it lasts the project may have a custom domain on any plan and is not counted toward the active project limit.',
+            oneOf: [
+              {
+                type: 'object',
+                required: ['endsAt'],
+                properties: {
+                  endsAt: {
+                    type: 'string',
+                    format: 'date-time',
+                  },
+                },
+              },
+              {
+                type: 'null',
+              },
+            ],
+          },
+        },
+      },
+      ProjectAccess: {
+        type: 'object',
+        description:
+          'Who may open the published site (D196, D295): anyone, anyone with its private link, or anyone with its password. Read by the site with each request, so a change shows without publishing again.',
+        required: ['mode', 'passwordSet', 'linkKey', 'link'],
+        properties: {
+          mode: {
+            type: 'string',
+            enum: ['public', 'link', 'password'],
+          },
+          passwordSet: {
+            type: 'boolean',
+            description:
+              'Whether a password is set. The password is stored hashed and never returned.',
+          },
+          linkKey: {
+            type: ['string', 'null'],
+            description:
+              "The private link's key, or null for none made yet. The link is the site's address with ?key= and this key.",
+          },
+          link: {
+            type: ['string', 'null'],
+            format: 'uri',
+            description:
+              'The private link, once the site has an address and the link a key.',
           },
         },
       },
@@ -9189,6 +11145,38 @@ export const OPENAPI = {
           },
           seo: {
             $ref: '#/components/schemas/ProjectSeoInput',
+          },
+          badge: {
+            type: 'boolean',
+            description:
+              'False hides the "Built with vibld" badge on the published site; true shows it again (D237).',
+          },
+          affiliate: {
+            type: 'boolean',
+            description:
+              'False leaves registry links on the published site untagged, with no disclosure line; true tags them again (D292, D263).',
+          },
+          access: {
+            type: 'object',
+            description:
+              'Who may open the published site (D295). "password" needs a password, sent now or set before. A new password or a new link turns the old one off for everyone who had it.',
+            additionalProperties: false,
+            properties: {
+              mode: {
+                type: 'string',
+                enum: ['public', 'link', 'password'],
+              },
+              password: {
+                type: 'string',
+                minLength: 6,
+                maxLength: 200,
+              },
+              newLink: {
+                type: 'boolean',
+                enum: [true],
+                description: 'Make a new private link.',
+              },
+            },
           },
           transcript: {
             type: 'array',
@@ -9532,6 +11520,7 @@ export const OPENAPI = {
                 'publishedAt',
                 'available',
                 'live',
+                'url',
               ],
               properties: {
                 revision: { type: 'string' },
@@ -9542,6 +11531,12 @@ export const OPENAPI = {
                   type: 'boolean',
                   description:
                     'Whether this publish is the one the site is serving now.',
+                },
+                url: {
+                  type: 'string',
+                  format: 'uri',
+                  description:
+                    "The site's address under this publish's slug (D239).",
                 },
               },
             },
