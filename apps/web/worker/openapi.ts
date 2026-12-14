@@ -4245,7 +4245,7 @@ export const OPENAPI = {
           },
           '403': {
             description:
-              'Unarchiving would pass the active project limit (`code: "project-limit"`), a cross-site Origin was sent, or the caller was refused by identity.',
+              'Unarchiving would pass the active project limit (`code: "project-limit"`), a private site mode was asked for without the Build or Ship plan or an Event pass (`code: "site_access_plan"`, D299), a cross-site Origin was sent, or the caller was refused by identity.',
             content: {
               'application/json': {
                 schema: {
@@ -10896,6 +10896,11 @@ export const OPENAPI = {
             type: 'boolean',
             description:
               'Whether a password is set. The password is stored hashed and never returned.',
+          },
+          privateAllowed: {
+            type: 'boolean',
+            description:
+              'Whether a private mode may be turned on (D299): on the Build or Ship plan, or with an Event pass in force for this project. A PATCH that turns one on without either is refused with 403 and code site_access_plan. A site already private keeps its mode.',
           },
           linkKey: {
             type: ['string', 'null'],

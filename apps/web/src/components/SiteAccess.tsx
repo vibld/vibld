@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { EventPassOffer } from './EventPassOffer.tsx';
 import { saveProject } from '../projects/projects-client.ts';
 import type {
   ProjectAccess,
@@ -23,6 +24,10 @@ const PASSWORD_MIN = 6;
  * Read by the site with every request, so a change takes effect on the
  * live site at once, with no publish. A new password or a new link turns
  * the old one off for everyone who had it.
+ *
+ * Turning a private mode on takes a paid plan or an Event pass (D299). A
+ * site already private keeps its mode, so it never opens to anyone because
+ * a plan lapsed.
  */
 export function SiteAccess({
   projectId,
@@ -112,6 +117,10 @@ export function SiteAccess({
     { mode: 'password', label: 'Anyone with the password' },
   ];
 
+  // Only the paid modes are locked, and never the one the site has now.
+  const locked = (mode: ProjectAccess['mode']) =>
+    saved.privateAllowed === false && mode !== 'public' && mode !== saved.mode;
+
   return (
     <fieldset className="site-access" disabled={saving}>
       <legend>Who can open the site</legend>
@@ -122,6 +131,7 @@ export function SiteAccess({
             name={`site-access-${projectId}`}
             value={option.mode}
             checked={picked === option.mode}
+            disabled={locked(option.mode)}
             onChange={() => pick(option.mode)}
           />{' '}
           {option.label}
@@ -198,6 +208,23 @@ export function SiteAccess({
             </button>
           </div>
         ) : null
+      ) : null}
+      {saved.privateAllowed === false ? (
+        siteUrl ? (
+          // A live site is offered the pass with its own domain, just above.
+          <p className="pane-note">
+            Make the site private with the Build or Ship plan, or with the Event
+            pass above.
+          </p>
+        ) : (
+          <>
+            <p className="pane-note">
+              Make the site private with the Build or Ship plan, or with an
+              Event pass for this site.
+            </p>
+            <EventPassOffer projectId={projectId} />
+          </>
+        )
       ) : null}
       {error ? (
         <p className="pane-note pane-note--error" role="alert">

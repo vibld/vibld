@@ -103,6 +103,11 @@ export interface ProjectAccess {
   linkKey: string | null;
   /** The private link, once the site has an address and a key. */
   link: string | null;
+  /**
+   * Whether a private mode may be turned on: a paid plan or an Event pass
+   * (D299). Absent from an older Worker, which reads as yes.
+   */
+  privateAllowed?: boolean;
 }
 
 /** Null is "not set": the site's own title, description and image stand. */

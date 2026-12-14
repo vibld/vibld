@@ -1082,6 +1082,15 @@ recorded here as they are picked up.
   for 30 days, which a new password or link also turns off
   (`apps/publish/worker/access.ts`). An invite-only site is `noindex` and
   `private, no-store` on every response, whatever its search settings.
+- **D299. Invite-only needs a paid plan or an Event pass (Chris,
+  2026-10-27: decision card D299, "Paid plan or Event pass").** Turning a
+  private link or a password on takes the Build or Ship plan, or an Event
+  pass in force for that project; the PATCH refuses it otherwise with 403
+  and `code: "site_access_plan"`, and **Ship > Publish** locks those two
+  choices and offers the pass. A site that is already private keeps its
+  mode when the plan or pass lapses, so it never opens to anyone by
+  itself: its owner can still set a new password or make a new link, or
+  open it to anyone, but not switch to the other private mode.
 
 ### Event pass, 2026-10-27
 

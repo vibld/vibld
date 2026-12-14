@@ -710,6 +710,7 @@ describe('what a project remembers', () => {
 
   it('makes its site invite-only by a private link or a password (D295)', async () => {
     const w = world();
+    w.tiers.set(ALICE, 'build');
     const made = await create(w, ALICE);
     const url = `/api/projects/${made.id}`;
     const fresh = await w.call(ALICE, 'GET', url);
@@ -718,6 +719,7 @@ describe('what a project remembers', () => {
       passwordSet: false,
       linkKey: null,
       link: null,
+      privateAllowed: true,
     });
 
     // No password yet: refused, and nothing else in the save is written.
@@ -750,6 +752,7 @@ describe('what a project remembers', () => {
       passwordSet: true,
       linkKey: null,
       link: null,
+      privateAllowed: true,
     });
     const row = await w.db
       .prepare(
@@ -791,6 +794,92 @@ describe('what a project remembers', () => {
       access: { mode: 'public' },
     });
     assert.equal(other.status, 404);
+  });
+
+  it('makes a site private only on a paid plan or with an Event pass (D299)', async () => {
+    const w = world();
+    const made = await create(w, ALICE);
+    const url = `/api/projects/${made.id}`;
+    const free = await w.call(ALICE, 'GET', url);
+    assert.equal(free.body.project.access.privateAllowed, false);
+    const listed = await w.call(ALICE, 'GET', '/api/projects');
+    assert.equal(listed.body.projects[0].access.privateAllowed, false);
+
+    // Refused before anything in the save is written.
+    for (const access of [
+      { mode: 'link' },
+      { mode: 'password', password: 'june wedding' },
+    ]) {
+      const refused = await w.call(ALICE, 'PATCH', url, {
+        name: 'Renamed',
+        access,
+      });
+      assert.equal(refused.status, 403, JSON.stringify(access));
+      assert.equal(refused.body.code, 'site_access_plan');
+      assert.match(refused.body.error, /Build or Ship plan, or an Event pass/);
+    }
+    const after = await w.call(ALICE, 'GET', url);
+    assert.equal(after.body.project.name, made.name);
+    assert.equal(after.body.project.access.mode, 'public');
+    // Public is always allowed.
+    const open = await w.call(ALICE, 'PATCH', url, {
+      access: { mode: 'public' },
+    });
+    assert.equal(open.status, 200);
+
+    // An Event pass for this project lets it go private.
+    await new EventPassStore(w.db).record(
+      'cs_pass',
+      ALICE,
+      made.id,
+      new Date().toISOString(),
+    );
+    const passed = await w.call(ALICE, 'PATCH', url, {
+      access: { mode: 'link' },
+    });
+    assert.equal(passed.status, 200);
+    assert.equal(passed.body.project.access.privateAllowed, true);
+
+    // Another free project, without a pass, is still refused.
+    const other = await create(w, ALICE);
+    const refused = await w.call(ALICE, 'PATCH', `/api/projects/${other.id}`, {
+      access: { mode: 'link' },
+    });
+    assert.equal(refused.status, 403);
+  });
+
+  it('keeps a private site private when the plan lapses (D299)', async () => {
+    const w = world();
+    w.tiers.set(ALICE, 'ship');
+    const made = await create(w, ALICE);
+    const url = `/api/projects/${made.id}`;
+    await w.call(ALICE, 'PATCH', url, {
+      access: { mode: 'password', password: 'june wedding' },
+    });
+    w.tiers.set(ALICE, 'free');
+    const lapsed = await w.call(ALICE, 'GET', url);
+    assert.equal(lapsed.body.project.access.mode, 'password');
+    assert.equal(lapsed.body.project.access.privateAllowed, false);
+    // The mode it has: a new password is fine.
+    const changed = await w.call(ALICE, 'PATCH', url, {
+      access: { mode: 'password', password: 'new password' },
+    });
+    assert.equal(changed.status, 200);
+    const rotated = await w.call(ALICE, 'PATCH', url, {
+      access: { newLink: true },
+    });
+    assert.equal(rotated.status, 200);
+    // Another private mode is not.
+    const switched = await w.call(ALICE, 'PATCH', url, {
+      access: { mode: 'link' },
+    });
+    assert.equal(switched.status, 403);
+    // And open to anyone, then private again, is not either.
+    await w.call(ALICE, 'PATCH', url, { access: { mode: 'public' } });
+    const again = await w.call(ALICE, 'PATCH', url, {
+      access: { mode: 'password' },
+    });
+    assert.equal(again.status, 403);
   });
 
   it("switches vibld's affiliate tags on its site off and on (D263)", async () => {

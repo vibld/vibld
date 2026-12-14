@@ -152,6 +152,56 @@ describe('SiteAccess', () => {
     assert.match(container.textContent!, /Visitors are asked for the password/);
   });
 
+  it('locks the private modes without a paid plan or an Event pass (D299)', async () => {
+    const { container, radio } = await mount({
+      ...PUBLIC,
+      privateAllowed: false,
+    });
+    assert.equal(radio('public').disabled, false);
+    assert.equal(radio('link').disabled, true);
+    assert.equal(radio('password').disabled, true);
+    assert.match(container.textContent!, /Build or Ship plan/);
+    assert.ok(
+      [...container.querySelectorAll('button')].some(
+        (button) => button.textContent === 'Buy an Event pass',
+      ),
+    );
+  });
+
+  it('points a live site at the Event pass offered with its domain', async () => {
+    const { container } = await mount(
+      { ...PUBLIC, privateAllowed: false },
+      'https://acme.vibld-preview.dev/',
+    );
+    assert.match(container.textContent!, /Event pass above/);
+    assert.equal(
+      [...container.querySelectorAll('button')].some(
+        (button) => button.textContent === 'Buy an Event pass',
+      ),
+      false,
+    );
+  });
+
+  it('keeps a lapsed private site its mode and lets it open to anyone', async () => {
+    const { radio } = await mount({
+      mode: 'link',
+      passwordSet: false,
+      linkKey: 'k1',
+      link: null,
+      privateAllowed: false,
+    });
+    assert.equal(radio('link').checked, true);
+    assert.equal(radio('link').disabled, false);
+    assert.equal(radio('public').disabled, false);
+    assert.equal(radio('password').disabled, true);
+  });
+
+  it('opens every mode on a paid plan or with an Event pass', async () => {
+    const { radio } = await mount({ ...PUBLIC, privateAllowed: true });
+    assert.equal(radio('link').disabled, false);
+    assert.equal(radio('password').disabled, false);
+  });
+
   it('goes back to what was saved when a save fails', async () => {
     globalThis.fetch = (async () =>
       reply({ error: 'Not found.' }, 404)) as typeof fetch;

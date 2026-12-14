@@ -231,7 +231,11 @@ function limitRefusal(limit: number): Response {
  * friend. `site` is the project's published site, by the state the publish
  * service would report, with its address.
  */
-export function projectView(project: ProjectRecord, links?: ProjectLinks) {
+export function projectView(
+  project: ProjectRecord,
+  links?: ProjectLinks,
+  tier?: Tier,
+) {
   const origin = links?.origin ?? '';
   const hostname = links?.publishHostname ?? DEFAULT_PUBLISH_HOSTNAME;
   return {
@@ -262,7 +266,7 @@ export function projectView(project: ProjectRecord, links?: ProjectLinks) {
     seo: project.seo,
     badge: project.badge,
     affiliate: project.affiliate,
-    access: accessView(project, hostname),
+    access: accessView(project, hostname, tier),
     // The Event pass in force (D297), with when the last one bought ends.
     eventPass: project.eventPassEndsAt
       ? { endsAt: project.eventPassEndsAt }
@@ -275,10 +279,15 @@ export function projectView(project: ProjectRecord, links?: ProjectLinks) {
  * is set, never the hash, and the private link, which is the owner's to
  * copy, once the site has an address and the link a key.
  */
-function accessView(project: ProjectRecord, hostname: string) {
+function accessView(project: ProjectRecord, hostname: string, tier?: Tier) {
   const { mode, passwordHash, linkKey } = project.access;
   return {
     mode,
+    // Whether a private mode may be turned on (D299). Left out where the
+    // tier was not read, which the builder takes as yes; the PATCH decides.
+    ...(tier !== undefined
+      ? { privateAllowed: mayGoPrivate(project, tier) }
+      : {}),
     passwordSet: passwordHash !== null,
     // The key alone too, so the builder can show the link as soon as a
     // first publish gives the site its address.
@@ -289,6 +298,17 @@ function accessView(project: ProjectRecord, hostname: string) {
         : null,
   };
 }
+
+/**
+ * Whether the site may be made private (D299): on a paid plan, or with an
+ * Event pass in force for this project.
+ */
+function mayGoPrivate(project: ProjectRecord, tier: Tier): boolean {
+  return tier !== 'free' || project.eventPassEndsAt !== null;
+}
+
+/** The refusal's code, so the builder can offer the plan and the pass. */
+export const SITE_ACCESS_PLAN_CODE = 'site_access_plan';
 
 function fail(status: number, error: string): GuardResult<never> {
   return { ok: false, status, error };
@@ -820,7 +840,11 @@ export async function handleProjects(
     origin: new URL(request.url).origin,
     publishHostname: DEFAULT_PUBLISH_HOSTNAME,
   };
-  const view = (project: ProjectRecord) => projectView(project, links);
+  // The caller's tier, read once and only by a route that needs it.
+  let tierRead: Promise<Tier> | undefined;
+  const tier = () => (tierRead ??= tierOf(userId));
+  const view = async (project: ProjectRecord) =>
+    projectView(project, links, await tier());
   const stopSharePreview = async (token: string | null) => {
     if (!token || !deps.stopSharePreview) return;
     // Best effort, and never a reason to refuse what was asked: the link is
@@ -833,17 +857,17 @@ export async function handleProjects(
 
   if (route === '/api/projects') {
     if (method === 'GET') {
-      const [projects, tier, maxActive, active] = await Promise.all([
+      const [projects, plan, maxActive, active] = await Promise.all([
         store.list(userId),
-        tierOf(userId),
+        tier(),
         limitOf(userId),
         // Not archived, and without an Event pass in force (D297).
         store.activeCount(userId),
       ]);
       return json({
-        projects: projects.map(view),
+        projects: projects.map((each) => projectView(each, links, plan)),
         limits: {
-          tier,
+          tier: plan,
           active,
           maxActive,
         },
@@ -885,7 +909,7 @@ export async function handleProjects(
     );
     if (!created) return limitRefusal(limit!);
     const project = await store.find(userId, id);
-    return json({ project: view(project!) }, 201);
+    return json({ project: await view(project!) }, 201);
   }
 
   const id = projectIdInPath(pathname);
@@ -963,7 +987,7 @@ export async function handleProjects(
       limit,
     );
     if (!copy) return limitRefusal(limit!);
-    return json({ project: view(copy) }, 201);
+    return json({ project: await view(copy) }, 201);
   }
 
   if (route === PROJECT_SHARE_ROUTE) {
@@ -997,7 +1021,7 @@ export async function handleProjects(
       }
     }
     const shared = await store.find(userId, project.id);
-    return shared ? json({ project: view(shared) }) : NOT_FOUND();
+    return shared ? json({ project: await view(shared) }) : NOT_FOUND();
   }
 
   if (method === 'GET') {
@@ -1026,7 +1050,7 @@ export async function handleProjects(
       }),
     ]);
     return json({
-      project: view({ ...project, lastOpenedAt: at }),
+      project: await view({ ...project, lastOpenedAt: at }),
       transcript,
       // The accepted code, which is what the preview and the code view are
       // restored from. The revision comes with it because the next build
@@ -1149,6 +1173,28 @@ export async function handleProjects(
     return json({ error: 'Set a password for the site first.' }, 400);
   }
 
+  // Turning a private mode on takes a paid plan or an Event pass (D299).
+  // Keeping the mode a site already has is never refused, so a site whose
+  // plan lapsed stays private, and its owner can still change the password
+  // or make a new link, or open it to anyone.
+  if (patch.value.access?.mode !== undefined) {
+    const mode = patch.value.access.mode;
+    if (
+      mode !== 'public' &&
+      mode !== project.access.mode &&
+      !mayGoPrivate(project, await tier())
+    ) {
+      return json(
+        {
+          error:
+            'A private site needs the Build or Ship plan, or an Event pass for this site.',
+          code: SITE_ACCESS_PLAN_CODE,
+        },
+        403,
+      );
+    }
+  }
+
   // The one change that can be refused, first, so a refused unarchive
   // writes nothing else either and the builder is told plainly why.
   if (patch.value.archived === false && project.archivedAt !== null) {
@@ -1212,7 +1258,7 @@ export async function handleProjects(
     if (saved.outcome === 'changed') return changedRefusal(saved.version);
   }
   const saved = await store.find(userId, project.id);
-  return saved ? json({ project: view(saved) }) : NOT_FOUND();
+  return saved ? json({ project: await view(saved) }) : NOT_FOUND();
 }
 
 /**
