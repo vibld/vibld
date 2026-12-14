@@ -251,6 +251,25 @@ describe('a visitor ordering (D302)', () => {
     });
   });
 
+  it('comes back to the page the component names, never off the site', async () => {
+    const { order, fake } = await world();
+    // A cross-origin post carries only the site's origin as the Referer,
+    // so the page comes from the form's own _back field.
+    await order({ ...FIELDS, _back: '/menu' });
+    assert.equal(
+      fake.started[0]!.cancelUrl,
+      'https://corner.sites.example/menu',
+    );
+    assert.match(fake.started[0]!.successUrl, /\?back=%2Fmenu&/);
+    for (const bad of ['//evil.example/x', 'https://evil.example/', '/a?b=c']) {
+      await order({ ...FIELDS, _back: bad });
+      assert.equal(
+        fake.started.at(-1)!.cancelUrl,
+        'https://corner.sites.example/',
+      );
+    }
+  });
+
   it('takes no fee on a paid plan', async () => {
     const { order, fake } = await world({ paid: true });
     assert.equal((await order(FIELDS)).status, 303);

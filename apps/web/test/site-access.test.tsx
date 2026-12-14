@@ -168,17 +168,19 @@ describe('SiteAccess', () => {
     );
   });
 
-  it('points a live site at the Event pass offered with its domain', async () => {
+  it('offers the Event pass whether or not the site is live, domain included', async () => {
+    // The custom domain panel points here rather than offering it again,
+    // so a live site, or one taken down or held, still sees the offer.
     const { container } = await mount(
       { ...PUBLIC, privateAllowed: false },
       'https://acme.vibld-preview.dev/',
     );
-    assert.match(container.textContent!, /Event pass above/);
+    assert.match(container.textContent!, /use your own domain/);
     assert.equal(
-      [...container.querySelectorAll('button')].some(
+      [...container.querySelectorAll('button')].filter(
         (button) => button.textContent === 'Buy an Event pass',
-      ),
-      false,
+      ).length,
+      1,
     );
   });
 

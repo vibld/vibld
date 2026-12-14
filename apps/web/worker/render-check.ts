@@ -185,6 +185,33 @@ const MEASURE_SCRIPT = `(() => {
       : '';
     overflowing.push(name + id + cls);
   }
+  // Text a visitor can see: innerText already leaves out display: none and
+  // visibility: hidden, but not an element faded to opacity 0, which is how
+  // an entrance animation that never ran leaves its content.
+  const shown = new Map();
+  const opaque = (element) => {
+    if (!element || element === document.documentElement) return true;
+    if (shown.has(element)) return shown.get(element);
+    const style = getComputedStyle(element);
+    const answer = style.display !== 'none' && Number(style.opacity) > 0.05 &&
+      opaque(element.parentElement);
+    shown.set(element, answer);
+    return answer;
+  };
+  let visibleText = 0;
+  if (document.body) {
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(), seen = 0; node && seen < 5000; node = walker.nextNode(), seen++) {
+      const text = (node.textContent || '').trim();
+      const parent = node.parentElement;
+      if (!text || !parent || ['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE'].includes(parent.tagName)) continue;
+      if (getComputedStyle(parent).visibility !== 'visible') continue;
+      // Below the first screen, a fade-in waits for a scroll that never
+      // comes here: that text counts, as innerText would count it.
+      if (parent.getBoundingClientRect().top < window.innerHeight && !opaque(parent)) continue;
+      visibleText += text.length;
+    }
+  }
   const h1 = document.querySelector('h1');
   return {
     horizontalOverflow: document.documentElement.scrollWidth > viewport + 1,
@@ -199,7 +226,7 @@ const MEASURE_SCRIPT = `(() => {
       .filter((font) => font.status === 'loaded')
       .map((font) => font.family.replace(/["']/g, '')))],
     h1Font: h1 ? getComputedStyle(h1).fontFamily : undefined,
-    visibleText: (document.body ? document.body.innerText : '').trim().length,
+    visibleText,
   };
 })()`;
 

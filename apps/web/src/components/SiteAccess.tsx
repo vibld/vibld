@@ -210,21 +210,15 @@ export function SiteAccess({
         ) : null
       ) : null}
       {saved.privateAllowed === false ? (
-        siteUrl ? (
-          // A live site is offered the pass with its own domain, just above.
+        // The one Event pass offer in the panel: it covers the custom
+        // domain too, whether or not the site is live right now.
+        <>
           <p className="pane-note">
-            Make the site private with the Build or Ship plan, or with the Event
-            pass above.
+            Make the site private, or use your own domain, with the Build or
+            Ship plan, or with an Event pass for this site.
           </p>
-        ) : (
-          <>
-            <p className="pane-note">
-              Make the site private with the Build or Ship plan, or with an
-              Event pass for this site.
-            </p>
-            <EventPassOffer projectId={projectId} />
-          </>
-        )
+          <EventPassOffer projectId={projectId} />
+        </>
       ) : null}
       {error ? (
         <p className="pane-note pane-note--error" role="alert">

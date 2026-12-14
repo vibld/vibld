@@ -288,7 +288,7 @@ export async function handleOrder(
   }
   const shop = await shopFor(db, env, projectId);
   if (!shop) return closed();
-  const menuPage = returnPage(request, shop.site);
+  let menuPage = returnPage(request, shop.site);
 
   const body = await request.text().catch(() => null);
   if (body === null) return refused('The order could not be read.', menuPage);
@@ -296,6 +296,13 @@ export async function handleOrder(
     return page('Order too large', '<h1>That order is too large.</h1>', 413);
   }
   const form = new URLSearchParams(body);
+  // The page the order came from. A browser posting across origins sends
+  // only the site's origin as the Referer, so the order component says
+  // which page it is on.
+  const fromPage = field(form, '_back', 300);
+  if (fromPage !== null && SAFE_PATH.test(fromPage)) {
+    menuPage = `${shop.site}${fromPage}`;
+  }
   // A field only a bot fills in: nothing is ordered, and nothing said.
   if (field(form, '_gotcha', 10) !== null) return back(menuPage);
 
@@ -477,6 +484,8 @@ export interface SettleResult {
 const SETTLE_NEWEST_ROWS = 20;
 /** And the oldest, so abandoned carts still age out under load. */
 const SETTLE_OLDEST_ROWS = 5;
+/** And a few at random from the rest, so none is left out for long. */
+const SETTLE_RANDOM_ROWS = 10;
 /**
  * How long one run may spend asking Stripe, so the form emails that run
  * after it in the same cron are not held up by a slow Stripe.
@@ -507,20 +516,33 @@ export async function settleOrders(
     .prepare(
       // The newest unpaid orders first, so a paid order whose visitor never
       // came back is confirmed within a minute or two however many carts
-      // are open, and a few of the oldest, so abandoned ones still go.
-      `SELECT id, checkout_account, checkout_session, created_at FROM (
-         SELECT id, checkout_account, checkout_session, created_at
-           FROM form_submissions
-          WHERE status = '${UNPAID_STATUS}' AND created_at <= ?1
-          ORDER BY created_at DESC LIMIT ?2)
-       UNION
-       SELECT id, checkout_account, checkout_session, created_at FROM (
-         SELECT id, checkout_account, checkout_session, created_at
-           FROM form_submissions
-          WHERE status = '${UNPAID_STATUS}' AND created_at <= ?1
-          ORDER BY created_at LIMIT ?3)`,
+      // are open, a few of the oldest, so abandoned ones still go, and a
+      // few at random, so none in between waits for its session to lapse.
+      // A UNION hands rows back in its own order, so each part says where
+      // it stands and the newest are asked about first under the budget.
+      `SELECT id, checkout_account, checkout_session, created_at,
+              MIN(rank) AS rank FROM (
+         SELECT * FROM (
+           SELECT id, checkout_account, checkout_session, created_at, 0 AS rank
+             FROM form_submissions
+            WHERE status = '${UNPAID_STATUS}' AND created_at <= ?1
+            ORDER BY created_at DESC LIMIT ?2)
+         UNION ALL
+         SELECT * FROM (
+           SELECT id, checkout_account, checkout_session, created_at, 1 AS rank
+             FROM form_submissions
+            WHERE status = '${UNPAID_STATUS}' AND created_at <= ?1
+            ORDER BY created_at LIMIT ?3)
+         UNION ALL
+         SELECT * FROM (
+           SELECT id, checkout_account, checkout_session, created_at, 2 AS rank
+             FROM form_submissions
+            WHERE status = '${UNPAID_STATUS}' AND created_at <= ?1
+            ORDER BY RANDOM() LIMIT ?4))
+       GROUP BY id
+       ORDER BY rank, created_at DESC`,
     )
-    .bind(asked, SETTLE_NEWEST_ROWS, SETTLE_OLDEST_ROWS)
+    .bind(asked, SETTLE_NEWEST_ROWS, SETTLE_OLDEST_ROWS, SETTLE_RANDOM_ROWS)
     .all<{
       id: string;
       checkout_account: string | null;

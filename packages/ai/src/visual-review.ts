@@ -301,7 +301,7 @@ export const VISUAL_REVIEW_SYSTEM_PROMPT = `You review a website a builder has j
 Score each of these from 1 to 10:
 ${REVIEW_AXES.map((axis) => `- ${axis.key} (${axis.label}): ${axis.asks}`).join('\n')}
 
-blocking lists what a visitor would call broken, in one sentence each: text that cannot be read over an image or video, overlapping elements that should not overlap, a navigation wrapping onto two lines, a desktop hero so tall it hides its call to action, placeholder or filler copy. Leave it empty when nothing is broken.
+blocking lists what a visitor would call broken, in one sentence each: text that cannot be read over an image or video, overlapping elements that should not overlap, a navigation wrapping onto two lines, a desktop hero so tall it hides its call to action, placeholder or filler copy. The owner's uploaded images and some binary files are left out of the screenshots, so an empty image box or a broken-image icon is not a finding. Leave it empty when nothing is broken.
 
 fixes lists the changes that would lift the weakest scores, at most ${MAX_REVIEW_FIXES}, weakest first. Write each one as values a developer can apply without guessing, naming the element: "h1 from 64px to clamp(56px, 8vw, 128px) with letter-spacing -0.04em", "a gradient from rgba(0,0,0,.45) to transparent over the bottom 40% of the hero image", "the stats row on one line with 1px dividers". Never an adjective on its own. A fix keeps the spec's palette, fonts and copy unless the problem is one of them. Leave fixes empty when the page clears the bar.`;
 

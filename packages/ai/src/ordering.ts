@@ -265,6 +265,7 @@ export function PickupOrder({ menu, className = '' }: { menu: OrderMenu; classNa
           Notes (optional)
           <textarea name="notes" rows={2} maxLength={500} className={field} />
         </label>
+        <input type="hidden" name="_back" value={typeof window === 'undefined' ? '/' : window.location.pathname} />
         <input name="_gotcha" tabIndex={-1} autoComplete="off" aria-hidden="true" className="absolute -left-[9999px] h-px w-px overflow-hidden" />
         {menu.note ? <p className="text-xs text-muted-foreground">{menu.note}</p> : null}
         {action ? null : (
