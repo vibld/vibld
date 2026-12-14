@@ -665,6 +665,12 @@ export interface GenerationWorkflowEnv {
    * a build is judged on its files alone.
    */
   BROWSER?: BrowserBinding;
+  /**
+   * The visual review (D266, first builds only since D315) is asked only
+   * where this is "on", so it can be turned off without a code change.
+   * The rendered check runs either way.
+   */
+  VIBLD_VISUAL_REVIEW?: string;
   VIBLD_FREE_MONTHLY_MICRO_USD?: string;
   VIBLD_FREE_TRIAL_MICRO_USD?: string;
   /** Read by `reserveBudget` when the repair holds its own reservation. */

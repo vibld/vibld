@@ -527,7 +527,7 @@ export class GenerationWorkflow extends WorkflowEntrypoint<
           onPhase: (phase) => enter(phase),
           // The rendered check and the visual review (D266): where this
           // Worker has a browser, and for the review, a model that reads
-          // images.
+          // images and VIBLD_VISUAL_REVIEW "on" (D315).
           ...(env.BROWSER
             ? {
                 render: (dist, skipped) =>
@@ -539,7 +539,8 @@ export class GenerationWorkflow extends WorkflowEntrypoint<
                     dist,
                     skipped,
                   ),
-                ...(supportsImageInput(providerForRequest(env, params.model))
+                ...(env.VIBLD_VISUAL_REVIEW === 'on' &&
+                supportsImageInput(providerForRequest(env, params.model))
                   ? {
                       review: async (shots, spec) => {
                         const completion = await createPlanClient(

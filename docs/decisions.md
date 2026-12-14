@@ -1056,6 +1056,10 @@ THIRD_PARTY_NOTICES.md.
   blocking, has the review's three changes (written as values) handed to
   the same repair. The review and the repair are paid from one hold, and a
   review that times out or cannot be paid for leaves the build as it was.
+  The review is asked only where `VIBLD_VISUAL_REVIEW` is "on" (set in
+  `wrangler.jsonc`), so it can be turned off without a code change; it was
+  off in production from 2026-12-14 until the first-builds-only limit
+  (D315) shipped. The rendered check runs either way.
   With the rubric came prompt wording, adopted without a card: the spec
   names one signature element and at most one heavy technique; media sets
   the section's background and the copy sits in its empty zone, protected by

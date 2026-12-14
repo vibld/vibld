@@ -111,6 +111,10 @@
     // Dashboard; until then every Connect call would fail, so the Payments
     // tab says payments are not set up yet.
     "VIBLD_VISITOR_PAYMENTS": "off",
+    // The visual review a first build ends with (D266, D315,
+    // worker/generation-run.ts). "on" asks it; "off" turns it off without a
+    // code change, and the rendered check still runs.
+    "VIBLD_VISUAL_REVIEW": "on",
 
     // The token OpenAI's plugin portal checks at
     // /.well-known/openai-apps-challenge before it connects the ChatGPT
