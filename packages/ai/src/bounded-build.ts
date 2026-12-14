@@ -860,6 +860,11 @@ export type BoundedBuilderOptions = Pick<
    */
   stockPhotos?: readonly StockPhoto[];
   /**
+   * Whether the owner can take pickup orders here (D316). Absent means no:
+   * the ordering guidance is left out, so no cart is built.
+   */
+  ordering?: boolean;
+  /**
    * The reference screenshots attached to this build (D251), read when
    * the outline is asked for and sent with that call only: the outline
    * writes the spec every later step builds to, so the screenshots shape
@@ -919,6 +924,7 @@ export class BoundedBuilder {
       o.galleryGuidance,
       o.inspiration,
       o.stockPhotos,
+      o.ordering,
     );
   }
 

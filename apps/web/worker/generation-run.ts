@@ -130,6 +130,12 @@ export interface WorkflowParams {
    */
   inspiration?: string;
   /**
+   * Whether the owner can take pickup orders (D316): visitor payments on
+   * here and the owner's Stripe account able to charge. Only then does a
+   * request for online ordering get a cart.
+   */
+  ordering?: boolean;
+  /**
    * Stock photos found for the request (`findStockPhotos`, D176), on a
    * first build whose person has uploaded no media.
    */
@@ -1332,6 +1338,7 @@ export async function buildInSteps(
       ? { galleryGuidance: params.galleryGuidance }
       : {}),
     ...(params.inspiration ? { inspiration: params.inspiration } : {}),
+    ...(params.ordering ? { ordering: true } : {}),
     ...(params.stockPhotos?.length ? { stockPhotos: params.stockPhotos } : {}),
     ...(params.styleDna && Object.keys(params.styleDna).length > 0
       ? { styleDna: params.styleDna }
@@ -1844,9 +1851,15 @@ export async function verifyAndRepair(
   const renderErrors = rendered ? renderFindings(rendered.report, spec) : [];
   // Asked only of a page that built and was rendered, by a model that
   // reads images, for a caller who can pay for a repair: a review whose
-  // changes nobody could pay to apply is money spent on a list.
+  // changes nobody could pay to apply is money spent on a list. And only
+  // on a project's first build (D315): an edit asserts the revision it
+  // edits, and a request like "change the phone number" must not buy a
+  // redesign. The rendered check still judges every build.
   const wantReview = Boolean(
-    rendered && deps.review && canPayForRepair(params),
+    rendered &&
+    deps.review &&
+    !assertedBaseRevision(params) &&
+    canPayForRepair(params),
   );
   const designCounts = {
     ...(design.errors.length > 0 ? { designErrors: design.errors.length } : {}),

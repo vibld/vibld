@@ -1,10 +1,9 @@
 /**
  * First-party, cookieless analytics.
  *
- * Cloudflare Web Analytics was the obvious choice and does not work here: its
- * automatic mode injects a beacon by rewriting HTML at the edge, which does
- * not happen for a Worker serving its own static assets, and the manual
- * snippet's token is not exposed for an automatically-configured site.
+ * Cloudflare Web Analytics also runs on this site, injected at the edge, and
+ * the legal pages disclose it (D314). It measures page performance; it does
+ * not say which channel brought a visitor to which page, so this stays.
  *
  * Writing our own also answers the question that actually matters -- which
  * channel brings visitors to which page -- from one dataset this site owns.

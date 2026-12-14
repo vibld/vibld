@@ -38,7 +38,7 @@ import { bookingGuidance } from './booking.ts';
 import { bookingNativeGuidance } from './booking-native.ts';
 import { localBusinessGuidance } from './local-business.ts';
 import { menuGuidance } from './menus.ts';
-import { orderingGuidance } from './ordering.ts';
+import { noOrderingGuidance, orderingGuidance } from './ordering.ts';
 import { quoteGuidance } from './quotes.ts';
 import { motionGuidance } from './motion.ts';
 import { surfaceGuidance } from './surfaces.ts';
@@ -190,6 +190,11 @@ export interface ModelProviderOptions {
    * several independent choices rather than one named direction.
    */
   styleDna?: StyleDna;
+  /**
+   * Whether the owner can take pickup orders here (D316). Absent means no:
+   * the ordering guidance is left out, so no cart is built.
+   */
+  ordering?: boolean;
 }
 
 export const DEFAULT_MODEL = 'claude-opus-5-5';
@@ -541,6 +546,7 @@ export class PlanProvider implements ModelProvider {
   readonly #media?: readonly MediaManifestEntry[];
   readonly #palette?: DerivedPalette;
   readonly #styleDna?: StyleDna;
+  readonly #ordering?: boolean;
 
   constructor(client: PlanClient, options: ModelProviderOptions = {}) {
     this.#client = client;
@@ -557,6 +563,7 @@ export class PlanProvider implements ModelProvider {
     this.#media = options.media;
     this.#palette = options.palette;
     this.#styleDna = options.styleDna;
+    this.#ordering = options.ordering;
     this.id = `${client.id}:${this.#model}`;
   }
 
@@ -572,6 +579,10 @@ export class PlanProvider implements ModelProvider {
         this.#palette,
         this.#chosenMockup,
         this.#media,
+        null,
+        null,
+        null,
+        this.#ordering ?? null,
       ),
       model: this.#model,
       maxTokens: this.#maxTokens,
@@ -768,6 +779,10 @@ export function buildUserPrompt(
   // Stock photos found for the request (D176, `stockPhotoSection`), in
   // place of the empty library's "paint it in CSS".
   stockPhotos?: readonly StockPhoto[] | null,
+  // Whether this deployment takes pickup orders for the owner (D316): visitor
+  // payments on and the owner's Stripe account able to charge. Without it a
+  // cart would build whose checkout can only refuse.
+  ordering?: boolean | null,
 ): string {
   const base = request.base;
   const parts = [request.prompt];
@@ -924,8 +939,10 @@ Preserve anything the request does not ask you to change.`,
   // or lost.
   const quotes = quoteGuidance(request.prompt);
   if (quotes) parts.push(quotes);
-  const ordering = orderingGuidance(request.prompt);
-  if (ordering) parts.push(ordering);
+  const orderingText = ordering
+    ? orderingGuidance(request.prompt)
+    : noOrderingGuidance(request.prompt);
+  if (orderingText) parts.push(orderingText);
 
   // A diagram is its own deliverable rather than a treatment of the page, so
   // it is not suppressed by a preset either. The craft rules are what stop

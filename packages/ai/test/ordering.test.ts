@@ -93,16 +93,48 @@ describe('asksForOrdering', () => {
 });
 
 describe('orderingGuidance', () => {
+  const withOrdering = (prompt: string, ordering?: boolean) =>
+    buildUserPrompt(
+      { prompt },
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      ordering,
+    );
+
+  it('builds no cart where the owner cannot take orders (D316)', () => {
+    const prompt = 'Coffee shop with online ordering';
+    for (const text of [
+      buildUserPrompt({ prompt }),
+      withOrdering(prompt, false),
+    ]) {
+      assert.ok(!text.includes('PICKUP ORDERING'));
+      assert.ok(!text.includes('PickupOrder'));
+      assert.ok(text.includes('ONLINE ORDERING'));
+      assert.match(text, /Never draw a cart/);
+      assert.ok(!text.includes(EM_DASH));
+    }
+    assert.ok(
+      !buildUserPrompt({ prompt: 'Portfolio site' }).includes(
+        'ONLINE ORDERING',
+      ),
+    );
+    assert.ok(!withOrdering(prompt, true).includes('ONLINE ORDERING'));
+  });
+
   it('rides with an ordering request into the prompt', () => {
-    const prompt = buildUserPrompt({
-      prompt: 'Coffee shop with online ordering',
-    });
+    const prompt = withOrdering('Coffee shop with online ordering', true);
     assert.ok(prompt.includes('PICKUP ORDERING'));
     assert.ok(prompt.includes("from '@/components/order'"));
     assert.ok(prompt.includes('src/content/order.schema.json'));
-    assert.ok(
-      !buildUserPrompt({ prompt: 'Portfolio site' }).includes('PickupOrder'),
-    );
+    assert.ok(!withOrdering('Portfolio site', true).includes('PickupOrder'));
   });
 
   it('names the menu file and the schema, and never an em dash', () => {

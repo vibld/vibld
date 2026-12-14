@@ -1287,6 +1287,34 @@ ordering and quote screens vibld's designs draw saved nothing.
   decision card D306, "Backlog all four").** Toast, the OpenTable Partner
   API, Mindbody and Reserve with Google each need a contract or approval.
 
+### End-to-end QC, 2026-12-14
+
+A QC pass over production and main at ef2939e found no 5xx anywhere and a
+handful of gaps that were Chris's to decide. The report is in the project
+files, `qc-2026-12-14/qc-report.md`.
+
+- **D314. Cloudflare Web Analytics stays and is disclosed (Chris,
+  2026-12-14: decision card D314, "Keep it and disclose").** Cloudflare adds
+  its cookieless beacon (`static.cloudflareinsights.com`) at the edge on
+  vibld.com, app.vibld.com and `vibld-preview.dev`. The Cookie Notice, the
+  Privacy Policy and the Subprocessors row for Cloudflare now say so; they
+  had said the builder ran no analytics and Turnstile was the only
+  third-party script.
+- **D315. The visual review runs on first builds only (Chris, 2026-12-14:
+  decision card D315, "First builds only").** `verifyAndRepair` asks for the
+  D266 review only when the run asserts no base revision. An edit is still
+  rendered and still repaired for what the browser found wrong, but a
+  request like "change the phone number" cannot buy a redesign.
+- **D316. Pickup ordering is offered only where it can take an order
+  (Chris, 2026-12-14: decision card D316, "Only when payments are on").**
+  The ordering guidance (D302) reaches the prompt only when
+  `VIBLD_VISITOR_PAYMENTS` is on, Stripe is configured and the owner's
+  connected account can charge (`takesOrders`). Otherwise an "order online"
+  request builds no cart, and so no Pay button that can only refuse.
+- **D317. Canceling a paid pickup order refunds it (Chris, 2026-12-14:
+  decision card D317, "Refund automatically").** Built in its own pull
+  request.
+
 ### Devil's advocate review, 2026-12-14
 
 An adversarial review of main at 04dfbb1 (PRs 474 to 485) found no auth

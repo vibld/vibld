@@ -34,18 +34,19 @@ export default function Cookies() {
         analytics question below, and nothing is set if you never vote.
       </p>
       <p>
-        The site loads one third-party script on every page: Cloudflare
-        Turnstile, the anti-abuse check that establishes that a request came
-        from a person rather than a bot. It runs on the first roadmap vote from
-        a browser. It is served from <code>challenges.cloudflare.com</code>, so
-        loading a page contacts Cloudflare, and Turnstile may store values in
-        your browser as part of performing that check. Cloudflare states that it
-        does not use Turnstile to track users across sites or to build
-        advertising profiles. The second is Google Analytics, described under
-        page views below.
+        The site loads two third-party scripts on every page. The first is
+        Cloudflare Turnstile, the anti-abuse check that establishes that a
+        request came from a person rather than a bot. It runs on the first
+        roadmap vote from a browser. It is served from{' '}
+        <code>challenges.cloudflare.com</code>, so loading a page contacts
+        Cloudflare, and Turnstile may store values in your browser as part of
+        performing that check. Cloudflare states that it does not use Turnstile
+        to track users across sites or to build advertising profiles. The second
+        is Cloudflare Web Analytics, described under page views below. Google
+        Analytics is a third, and it loads only if you agree to it.
       </p>
       <p>
-        We count page views in two different ways, and only one of them needs
+        We count page views in three different ways, and only one of them needs
         your permission.
       </p>
       <p>
@@ -59,13 +60,28 @@ export default function Cookies() {
         visits.
       </p>
       <p>
-        The second is Google Analytics 4,{' '}
+        The second is Cloudflare Web Analytics, which Cloudflare adds to pages
+        on vibld.com, app.vibld.com and published sites on{' '}
+        <code>vibld-preview.dev</code> as they pass through its network, and may
+        add it to sites on an owner&apos;s own domain served through vibld. Its
+        script loads from <code>static.cloudflareinsights.com</code> and reports
+        how the page loaded and performed back to Cloudflare: the page address,
+        the referring page, load timings, the device type, and the browser and
+        operating system. Cloudflare states that it sets no cookie, uses no
+        local storage or other browser storage, and does not fingerprint
+        visitors. It derives an approximate country from your IP address and
+        then discards the address at the data center that receives the report
+        rather than storing it. We see only aggregate counts and timings. It is
+        not used for advertising.
+      </p>
+      <p>
+        The third is Google Analytics 4,{' '}
         <strong>and it runs only if you say yes</strong>. It does not work the
-        way the measurement above does, and we would rather say so plainly than
-        bury it: Google Analytics sets cookies in your browser (names beginning{' '}
-        <code>_ga</code>), assigns your browser a client identifier, and uses
-        that identifier to recognize the same browser across pages and across
-        visits. It also receives your IP address in order to derive an
+        way the two measurements above do, and we would rather say so plainly
+        than bury it: Google Analytics sets cookies in your browser (names
+        beginning <code>_ga</code>), assigns your browser a client identifier,
+        and uses that identifier to recognize the same browser across pages and
+        across visits. It also receives your IP address in order to derive an
         approximate location, though we have not enabled Google Signals,
         advertising features, or any linking of this data to Google Ads, and our
         code tells Google Analytics that advertising storage, the use of your
@@ -134,7 +150,9 @@ export default function Cookies() {
         <code>clerk.vibld.com</code>. Clerk sets the cookies that keep you
         signed in. They are strictly necessary: without them you cannot stay
         signed in. Clerk&apos;s sign-up page also runs Cloudflare Turnstile. The
-        builder runs no analytics. Clerk&apos;s cookies are:
+        only analytics in the builder is Cloudflare Web Analytics, described
+        above: it sets no cookie and stores nothing in your browser.
+        Clerk&apos;s cookies are:
       </p>
       <ul>
         <li>
@@ -210,7 +228,8 @@ export default function Cookies() {
         keeps working as you move around the shared app, is HttpOnly, and
         expires when the share does. A published site or a running preview is
         the project&apos;s own code, and sets whatever cookies that code sets;
-        vibld adds none to a published site.
+        vibld adds none to a published site. Cloudflare also adds its Web
+        Analytics script to published sites, described above; it sets no cookie.
       </p>
 
       <h2>Questions</h2>

@@ -33,7 +33,7 @@ const CURRENT: Subprocessor[] = [
   {
     name: 'Cloudflare, Inc.',
     purpose:
-      'Hosts this site, the builder, previews and published sites. Stores project files, uploads, published sites, account, billing and referral records (D1, R2, Durable Objects); runs generations (Workflows) and previews (Containers); keeps our logs and this site’s page-view counts (Analytics Engine); runs Turnstile',
+      'Hosts this site, the builder, previews and published sites. Stores project files, uploads, published sites, account, billing and referral records (D1, R2, Durable Objects); runs generations (Workflows) and previews (Containers); keeps our logs and this site’s page-view counts (Analytics Engine); measures page performance on this site, the builder and published sites (Web Analytics); runs Turnstile',
     location: 'United States (Eastern North America)',
   },
   {

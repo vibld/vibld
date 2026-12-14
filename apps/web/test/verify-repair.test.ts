@@ -1768,6 +1768,58 @@ describe('looking at the page (D266)', () => {
     assert.equal(spy.settles[0]!.split?.account, PARAMS.worstCaseMicroUsd);
   });
 
+  it('reviews only a first build, never an edit (D315)', async () => {
+    const { spy, deps: d } = deps({ ok: true, files: DIST } as never);
+    let reviews = 0;
+    const outcome = await verifyAndRepair(
+      ENV,
+      { ...PARAMS, baseRevision: 'rev-1' } as WorkflowParams,
+      ACCEPTED,
+      {
+        ...d,
+        render: async () => rendered(),
+        review: async () => {
+          reviews += 1;
+          return {
+            review: { scores: scores(5), blocking: [], fixes: [] } as never,
+            usage: REVIEW_USAGE,
+          };
+        },
+      },
+    );
+    assert.equal(reviews, 0, 'an edit was reviewed');
+    assert.deepEqual(outcome, { built: true });
+    assert.equal(spy.reserves, 0);
+    assert.equal(spy.generates.length, 0);
+  });
+
+  it('still repairs what the browser found wrong on an edit', async () => {
+    const { spy, deps: d } = deps({ ok: true, files: DIST } as never, {
+      rebuild: { ok: true, files: DIST } as never,
+    });
+    let renders = 0;
+    let reviews = 0;
+    const outcome = await verifyAndRepair(
+      ENV,
+      { ...PARAMS, baseRevision: 'rev-1' } as WorkflowParams,
+      ACCEPTED,
+      {
+        ...d,
+        render: async () => {
+          renders += 1;
+          return rendered(renders === 1);
+        },
+        review: async () => {
+          reviews += 1;
+          return {};
+        },
+      },
+    );
+    assert.equal(reviews, 0);
+    assert.equal(outcome.renderErrors, 1);
+    assert.equal(spy.generates.length, 1);
+  });
+
   it('asks for no review a caller could not pay to act on', async () => {
     const { spy, deps: d } = deps({ ok: true, files: DIST } as never);
     let reviews = 0;

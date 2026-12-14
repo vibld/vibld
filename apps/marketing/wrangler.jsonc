@@ -53,11 +53,10 @@
     { "pattern": "www.vibld.com", "custom_domain": true },
   ],
 
-  // First-party, cookieless analytics. Cloudflare Web Analytics cannot be
-  // used here: its automatic mode injects a beacon by rewriting HTML at the
-  // edge, which does not happen for a Worker serving its own assets, and an
-  // automatically-configured site exposes no manual snippet token. See
-  // worker/analytics.ts.
+  // First-party, cookieless analytics (worker/analytics.ts). Cloudflare Web
+  // Analytics also runs here: its beacon is injected at the edge on this
+  // zone, and the legal pages disclose it (D314). Turning it off is a zone
+  // setting, not code.
   "analytics_engine_datasets": [
     { "binding": "ANALYTICS", "dataset": "vibld_marketing" },
   ],

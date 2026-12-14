@@ -364,6 +364,23 @@ export const ORDER_SCHEMA = {
  * What a request is told about pickup ordering, or null when it asks for
  * none. Subordinate to the request, as every retrieved guidance is.
  */
+/**
+ * What a request for online ordering is told where the owner cannot take
+ * orders yet (D316): no cart, since its checkout could only refuse, and an
+ * honest way to order instead. Null where the request does not ask.
+ */
+export function noOrderingGuidance(promptText: string): string | null {
+  if (!asksForOrdering(promptText)) return null;
+  return [
+    'ONLINE ORDERING',
+    'The request above wins over this section, except for this: this site',
+    'cannot take payments yet. Never draw a cart, a basket, a checkout or a',
+    'Pay button, and never collect card details. Where the request asks for',
+    'ordering, show the menu and an "Order ahead" call to action that links to',
+    "the place's phone number (a tel: link) or says to order in person.",
+  ].join('\n');
+}
+
 export function orderingGuidance(promptText: string): string | null {
   if (!asksForOrdering(promptText)) return null;
   return [

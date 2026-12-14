@@ -1898,6 +1898,9 @@ async function handlePlan(
           ? { styleTokens: gallery.tokens, galleryGuidance: gallery.guidance }
           : {}),
         ...(inspiration ? { inspiration } : {}),
+        ...((await takesOrders(env, principal.userId))
+          ? { ordering: true }
+          : {}),
         ...(stockPhotos ? { stockPhotos } : {}),
         ...(knowledge.value ? { knowledge: knowledge.value } : {}),
         ...(chosenMockup.value ? { chosenMockup: chosenMockup.value } : {}),
@@ -4379,6 +4382,33 @@ function mcpDeps(
         }
       : {}),
   };
+}
+
+/**
+ * Whether this owner can take pickup orders (D316): visitor payments on,
+ * Stripe configured, and the owner's connected account able to charge.
+ * A build for online ordering gets a cart only then; anything else would
+ * be a checkout that can only refuse. A read that fails answers no.
+ */
+async function takesOrders(env: Env, userId: string): Promise<boolean> {
+  if (
+    !env.DB ||
+    !stripeConfigured(env) ||
+    env.VIBLD_VISITOR_PAYMENTS !== 'on'
+  ) {
+    return false;
+  }
+  try {
+    const row = await env.DB.prepare(
+      `SELECT charges_enabled FROM payment_accounts WHERE user_id = ?1`,
+    )
+      .bind(userId)
+      .first<{ charges_enabled: number }>();
+    return row?.charges_enabled === 1;
+  } catch (error) {
+    console.error('could not read whether the owner takes orders', error);
+    return false;
+  }
 }
 
 /**

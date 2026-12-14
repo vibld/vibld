@@ -194,6 +194,24 @@ export default function Privacy() {
         </li>
         <li>
           <strong>
+            Page performance, measured by Cloudflare Web Analytics.
+          </strong>{' '}
+          Cloudflare adds a script from{' '}
+          <code>static.cloudflareinsights.com</code> to pages on vibld.com, in
+          the builder at app.vibld.com, and on published sites at{' '}
+          <code>vibld-preview.dev</code> addresses, and may add it to sites on
+          an owner&apos;s own domain served through vibld. It sends Cloudflare
+          the page address, the referring page, load timings, the device type,
+          and the browser and operating system. Cloudflare states that it sets
+          no cookie, uses no browser storage and does not fingerprint visitors;
+          it derives an approximate country from your IP address and then
+          discards the address at the data center that receives the report
+          instead of storing it. We see only aggregate counts and timings, and
+          do not use them for advertising. This applies to visitors of published
+          sites as well as to this website.
+        </li>
+        <li>
+          <strong>
             Page views, measured by Google Analytics 4, but only if you agree.
           </strong>{' '}
           It sets cookies in your browser, assigns your browser a client
