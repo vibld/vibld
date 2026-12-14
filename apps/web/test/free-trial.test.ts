@@ -14,6 +14,13 @@ import {
   type ReserveEnv,
 } from '../worker/reserve.ts';
 import { allowanceOf, freeTrialOf, spendableFor } from '../worker/spendable.ts';
+import { TIER_DEFAULT_MODELS } from '../worker/model-access.ts';
+import {
+  BOUNDED_BUILD_INPUT_CHARS,
+  CHAT_INPUT_CHARS,
+  runCeilingFor,
+} from '../worker/run-ceiling.ts';
+import { worstCaseMicroUsd } from '../worker/spend.ts';
 import type { Principal } from '../worker/principal.ts';
 import {
   signupCreditPrompt,
@@ -358,6 +365,29 @@ describe('what the builder says to a Free account on the trial (D159)', () => {
     assert.equal(
       signupCreditPrompt(status({ freeTrial: undefined }), '/'),
       null,
+    );
+  });
+});
+
+describe('the Free default model fits the trial (D313)', () => {
+  // Priced at the catalogue's rates, as a deployment with no price
+  // override does. If Luna's prices or ceilings grow past the trial, a new
+  // Free user's first prompt is refused again, which is what D313 fixed.
+  const model = TIER_DEFAULT_MODELS.free!;
+
+  it('reserves less than the trial for a reply', () => {
+    const { prices, maxTokens } = runCeilingFor({}, model, 'chat');
+    assert.ok(
+      worstCaseMicroUsd(prices, maxTokens, CHAT_INPUT_CHARS) <
+        DEFAULT_FREE_TRIAL_MICRO_USD,
+    );
+  });
+
+  it('reserves less than the trial for a whole first build', () => {
+    const { prices, maxTokens } = runCeilingFor({}, model, 'build');
+    assert.ok(
+      worstCaseMicroUsd(prices, maxTokens, BOUNDED_BUILD_INPUT_CHARS) <
+        DEFAULT_FREE_TRIAL_MICRO_USD,
     );
   });
 });

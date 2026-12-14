@@ -1287,6 +1287,24 @@ ordering and quote screens vibld's designs draw saved nothing.
   decision card D306, "Backlog all four").** Toast, the OpenTable Partner
   API, Mindbody and Reserve with Google each need a contract or approval.
 
+### First builds on Free, 2026-12-14
+
+A review of production signups found that no new Free account had finished a
+build since the welcome credit was retired (D163). The admin panel's Free list
+(D133) includes Claude Opus 5.5, so new Free projects started on the
+deployment default, Opus. A reply there reserves about $0.26 and the smallest
+build about $2.28, more than the $0.20 trial and the $1.00 monthly allowance
+(D159), and every outside user's first prompt was refused.
+
+- **D313. Free starts on GPT-6 Luna (Chris, 2026-12-14: decision card D313,
+  "Luna default, trial covers it").** `TIER_DEFAULT_MODELS` in
+  `model-access.ts` starts a Free account on Luna whenever its plan grants it,
+  ahead of the deployment default; the admin panel's lists still decide what
+  each plan may pick. Luna's whole build reserves about $0.17 and a reply
+  under a cent, so the trial and the allowance already cover them;
+  `free-trial.test.ts` fails if that stops being true. A project that already
+  chose another model keeps it.
+
 ### Back to GitHub, 2026-11-28
 
 GitHub reinstated the account, and vibld/vibld-internal had kept its history

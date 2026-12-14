@@ -4,6 +4,7 @@ import { MODEL_CATALOGUE } from '@vibld/ai/model-catalogue';
 import {
   DRAFT_MODEL,
   FREE_PLAN_MODELS_NOTE,
+  TIER_DEFAULT_MODELS,
   TIER_MODELS,
   decideModel,
   unservableConfiguredModel,
@@ -393,6 +394,82 @@ describe('a Free account (D66)', () => {
       KEYED_MODELS.length,
     );
     assert.equal(planWithholdsModels(env, 'anyone@example.com', null), false);
+  });
+});
+
+describe('the Free default when the admin panel grants more (D313)', () => {
+  // Production's saved Free list (D133) as of 2026-12-14.
+  const panel = {
+    plans: {
+      free: [
+        'claude-opus-5-5',
+        'gpt-6-luna',
+        'deepseek-flash',
+        'deepseek-v4-pro',
+      ],
+      build: KEYED_MODELS.map((m) => m.id),
+      ship: KEYED_MODELS.map((m) => m.id),
+    },
+    extras: [],
+  };
+
+  it('starts a Free account on Luna, not the Opus deployment default', () => {
+    assert.equal(TIER_DEFAULT_MODELS.free, 'gpt-6-luna');
+    const decision = decideModel(
+      ALL_KEYED,
+      'anyone@example.com',
+      'free',
+      null,
+      'claude-opus-5-5',
+      panel,
+    );
+    assert.ok(decision.ok);
+    assert.equal(decision.model, 'gpt-6-luna');
+  });
+
+  it('still honors Opus when a Free account chooses it', () => {
+    const decision = decideModel(
+      ALL_KEYED,
+      'anyone@example.com',
+      'free',
+      'claude-opus-5-5',
+      'claude-opus-5-5',
+      panel,
+    );
+    assert.ok(decision.ok);
+    assert.equal(decision.model, 'claude-opus-5-5');
+  });
+
+  it('falls back to the deployment default where the panel leaves Luna out', () => {
+    const noLuna = {
+      ...panel,
+      plans: { ...panel.plans, free: ['claude-opus-5-5', 'deepseek-flash'] },
+    };
+    const decision = decideModel(
+      ALL_KEYED,
+      'anyone@example.com',
+      'free',
+      null,
+      'claude-opus-5-5',
+      noLuna,
+    );
+    assert.ok(decision.ok);
+    assert.equal(decision.model, 'claude-opus-5-5');
+  });
+
+  it('leaves paid tiers on the deployment default', () => {
+    for (const tier of ['build', 'ship'] as const) {
+      const decision = decideModel(
+        ALL_KEYED,
+        'anyone@example.com',
+        tier,
+        null,
+        'claude-opus-5-5',
+        panel,
+      );
+      assert.ok(decision.ok);
+      assert.equal(decision.model, 'claude-opus-5-5');
+    }
   });
 });
 

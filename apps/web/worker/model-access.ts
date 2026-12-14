@@ -64,6 +64,25 @@ export const TIER_MODELS: Readonly<Partial<Record<Tier, readonly string[]>>> = {
 };
 
 /**
+ * The model a tier starts on when it names none (D313, Chris, 2026-12-14:
+ * "Luna default, trial covers it"), where the plan grants it.
+ *
+ * `TIER_MODELS` only holds a tier to a list, and the admin panel (D133)
+ * replaces that list outright. Production's Free list there includes
+ * Claude Opus 5.5, so a new Free project fell through to the deployment
+ * default, Opus, whose smallest build reserves about $2.28 and whose reply
+ * reserves about $0.26: more than the $0.20 trial and the $1.00 monthly
+ * allowance, so every new Free user's first prompt was refused. Luna's
+ * whole build reserves about $0.17 and a reply under a cent, so both fit.
+ *
+ * A default, not a limit: a Free account the plan grants other models can
+ * still pick one, and a project that already chose one keeps it.
+ */
+export const TIER_DEFAULT_MODELS: Readonly<Partial<Record<Tier, string>>> = {
+  free: 'gpt-6-luna',
+};
+
+/**
  * The sentence a Free account is shown where the picker would be
  * (`/api/config` sends it), and the refusal of a model the plan does not
  * include. One copy, in the Worker, so the builder cannot say one thing
@@ -318,6 +337,11 @@ export function decideModel(
   const unservable = unservableConfiguredModel(env);
   if (unservable) return { ok: false, status: 503, error: unservable };
 
+  // The tier's own starting model first (D313), then the deployment's.
+  const tierDefault = tier ? TIER_DEFAULT_MODELS[tier] : undefined;
+  if (tierDefault && granted.some((model) => model.id === tierDefault)) {
+    return { ok: true, model: tierDefault, granted };
+  }
   const wanted = canonicalModelId(fallback);
   const preferred =
     granted.find((model) => model.id === wanted)?.id ??
