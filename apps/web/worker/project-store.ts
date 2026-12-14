@@ -412,6 +412,7 @@ export const PROJECT_ROW_DELETIONS: readonly string[] = [
   `DELETE FROM project_keys WHERE project_id = ?1`,
   `DELETE FROM form_submissions WHERE project_id = ?1`,
   `DELETE FROM payment_items WHERE project_id = ?1`,
+  `DELETE FROM order_menus WHERE project_id = ?1`,
   `DELETE FROM projects WHERE id = ?1`,
 ];
 

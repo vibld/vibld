@@ -54,6 +54,10 @@ export function paymentNameProblem(name: unknown): string | null {
   if (typeof name !== 'string' || !PAY_KEY_NAME_PATTERN.test(name)) {
     return 'A payment is named VITE_PAY_ and then capital letters, digits and underscores, such as VITE_PAY_DONATE.';
   }
+  // The pickup ordering link's name (D302, `ORDER_KEY_NAME`).
+  if (name === 'VITE_PAY_ORDER') {
+    return 'VITE_PAY_ORDER is the name pickup ordering uses. Choose another name.';
+  }
   return null;
 }
 

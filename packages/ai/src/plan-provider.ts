@@ -38,6 +38,7 @@ import { bookingGuidance } from './booking.ts';
 import { bookingNativeGuidance } from './booking-native.ts';
 import { localBusinessGuidance } from './local-business.ts';
 import { menuGuidance } from './menus.ts';
+import { orderingGuidance } from './ordering.ts';
 import { quoteGuidance } from './quotes.ts';
 import { motionGuidance } from './motion.ts';
 import { surfaceGuidance } from './surfaces.ts';
@@ -923,6 +924,8 @@ Preserve anything the request does not ask you to change.`,
   // or lost.
   const quotes = quoteGuidance(request.prompt);
   if (quotes) parts.push(quotes);
+  const ordering = orderingGuidance(request.prompt);
+  if (ordering) parts.push(ordering);
 
   // A diagram is its own deliverable rather than a treatment of the page, so
   // it is not suppressed by a preset either. The craft rules are what stop

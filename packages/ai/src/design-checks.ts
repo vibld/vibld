@@ -5,6 +5,7 @@ import { isMarkdownPath } from './markdown.ts';
 import { isBookingEmbedPath } from './booking.ts';
 import { isLocalBusinessPath } from './local-business.ts';
 import { isMenuPath } from './menus.ts';
+import { isOrderPath } from './ordering.ts';
 import { isQuotePath } from './quotes.ts';
 import { isBookingNativePath } from './booking-native.ts';
 import { isScenePath } from './scenes.ts';
@@ -4171,6 +4172,7 @@ export function canvasFindings(
         isLocalBusinessPath(file.path) ||
         isMenuPath(file.path) ||
         isQuotePath(file.path) ||
+        isOrderPath(file.path) ||
         isBookingNativePath(file.path) ||
         isUiTemplatePath(file.path)) &&
         isVibldWritten(file.content))
@@ -10313,6 +10315,7 @@ export function checkDesign(
             isLocalBusinessPath(file.path) ||
             isMenuPath(file.path) ||
             isQuotePath(file.path) ||
+            isOrderPath(file.path) ||
             isBookingNativePath(file.path) ||
             isUiTemplatePath(file.path)) &&
           isVibldWritten(file.content),

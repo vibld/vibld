@@ -209,6 +209,9 @@ export const MAX_CHOSEN_MOCKUP_SECTION_CHARS = 28_500;
  * about 72,000.
  * Raised to 75,000 for quote requests (D304): about 2,300 characters on
  * the price file, its schema and the estimator, to about 74,400.
+ * Pickup ordering (D302) fits under it: about 1,700 characters on the
+ * order menu, its schema and the order component, to about 74,980, after
+ * the guidance was cut to fit rather than raise the Free floor past $0.90.
  */
 export const MAX_BUILD_FIXED_PROMPT_CHARS = 75_000;
 

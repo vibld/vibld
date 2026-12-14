@@ -1,7 +1,9 @@
 import {
   isSubmissionStatus,
   parseSubmissionData,
+  SUBMISSION_STATUSES,
   submissionsCsv,
+  UNPAID_STATUS,
 } from '@vibld/core';
 import type { StoredSubmission } from '@vibld/core';
 
@@ -14,6 +16,8 @@ import {
 import { fetchClerkUser } from './clerk-lookup.ts';
 import type { PrincipalDenied, PrincipalGranted } from './principal.ts';
 import { checkRequestOrigin, isProjectId } from './request-guard.ts';
+
+const STATUS_PROBLEM = `"status" is one of ${SUBMISSION_STATUSES.join(', ')}.`;
 
 /**
  * The inbox for the forms on a project's published site (docs/decisions.md
@@ -187,7 +191,7 @@ export async function handleSiteForms(
   }
   const status = url.searchParams.get('status');
   if (status !== null && !isSubmissionStatus(status)) {
-    return json({ error: '"status" is new, quoted, won or lost.' }, 400);
+    return json({ error: STATUS_PROBLEM }, 400);
   }
 
   if (route === PROJECT_FORMS_EXPORT_ROUTE) {
@@ -199,6 +203,7 @@ export async function handleSiteForms(
       .prepare(
         `SELECT id, form, data, slot, status, created_at FROM form_submissions
           WHERE project_id = ?1 AND (?2 IS NULL OR form = ?2)
+            AND status <> '${UNPAID_STATUS}'
           ORDER BY created_at, id`,
       )
       .bind(projectId, form)
@@ -232,11 +237,12 @@ export async function handleSiteForms(
         return json({ error: '"id" names a response.' }, 400);
       }
       if (!isSubmissionStatus(asked.status)) {
-        return json({ error: '"status" is new, quoted, won or lost.' }, 400);
+        return json({ error: STATUS_PROBLEM }, 400);
       }
       const changed = await db
         .prepare(
-          `UPDATE form_submissions SET status = ?3 WHERE project_id = ?1 AND id = ?2`,
+          `UPDATE form_submissions SET status = ?3
+            WHERE project_id = ?1 AND id = ?2 AND status <> '${UNPAID_STATUS}'`,
         )
         .bind(projectId, asked.id, asked.status)
         .run();
@@ -296,7 +302,8 @@ export async function handleSiteForms(
   const forms = await db
     .prepare(
       `SELECT form, COUNT(*) AS count, MAX(created_at) AS last_at
-         FROM form_submissions WHERE project_id = ?1
+         FROM form_submissions
+        WHERE project_id = ?1 AND status <> '${UNPAID_STATUS}'
         GROUP BY form ORDER BY last_at DESC`,
     )
     .bind(projectId)
@@ -305,6 +312,7 @@ export async function handleSiteForms(
     .prepare(
       `SELECT id, form, data, slot, status, created_at FROM form_submissions
         WHERE project_id = ?1 AND (?2 IS NULL OR form = ?2)
+          AND status <> '${UNPAID_STATUS}'
           AND (?6 IS NULL OR status = ?6)
           AND (?3 IS NULL OR created_at < ?3 OR (created_at = ?3 AND id < ?4))
         ORDER BY created_at DESC, id DESC LIMIT ?5`,
@@ -447,7 +455,7 @@ export async function sendFormEmails(
               p.user_id, p.name, p.form_email_off
          FROM form_submissions AS f
          LEFT JOIN projects AS p ON p.id = f.project_id
-        WHERE f.notified_at IS NULL
+        WHERE f.notified_at IS NULL AND f.status <> '${UNPAID_STATUS}'
           AND (f.notify_after IS NULL OR f.notify_after <= ?2)
         ORDER BY f.created_at LIMIT ?1`,
     )

@@ -47,9 +47,9 @@ import type {
  * they are repeated here because this is where a path becomes a file on a
  * filesystem, and `preview-live-update.test.ts` in apps/web keeps the two
  * equal. apps/web counts only a project's own 50 files; this bound is that
- * plus the 40 Vibld may write on top (`MAX_VIBLD_FILES`, D236).
+ * plus the 41 Vibld may write on top (`MAX_VIBLD_FILES`, D236).
  */
-export const MAX_UPDATE_FILES = 90;
+export const MAX_UPDATE_FILES = 91;
 export const MAX_UPDATE_PATH_CHARS = 256;
 export const MAX_UPDATE_TOTAL_PATH_CHARS = 8000;
 export const MAX_UPDATE_CONTENT_CHARS = 160_000;

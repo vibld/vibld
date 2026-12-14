@@ -97,12 +97,13 @@ const CONTROL_CHARACTER = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
 
 /**
  * The most the keys file can hold: every key at its longest, one line
- * each, and every payment's link (D282). The preview service lets it in on
+ * each, every payment's link (D282) and the order link (D302). The
+ * preview service lets it in on
  * top of the project's own size limit, as it does the files Vibld writes.
  */
 export const MAX_KEYS_FILE_CHARS =
   MAX_PROJECT_KEYS * ('VITE_'.length + 60 + 1 + MAX_KEY_VALUE_CHARS + 1) +
-  MAX_PAYMENT_ITEMS * MAX_PAYMENT_LINE_CHARS;
+  (MAX_PAYMENT_ITEMS + 1) * MAX_PAYMENT_LINE_CHARS;
 
 /**
  * The characters a value may hold: what API keys, tokens and URLs are made

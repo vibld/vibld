@@ -489,7 +489,7 @@ const PAGE_HEADERS = {
   'x-content-type-options': 'nosniff',
 };
 
-function escapeHtml(text: string): string {
+export function escapeHtml(text: string): string {
   return text
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
@@ -498,14 +498,14 @@ function escapeHtml(text: string): string {
     .replace(/'/g, '&#39;');
 }
 
-function page(title: string, body: string, status = 200): Response {
+export function page(title: string, body: string, status = 200): Response {
   return new Response(
     `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>${escapeHtml(title)}</title><style>body{font:16px/1.5 system-ui,sans-serif;max-width:28rem;margin:4rem auto;padding:0 1rem;color:#1a1a1a}h1{font-size:1.25rem}label{display:block;margin:1rem 0 .25rem}input{font:inherit;padding:.5rem;width:10rem;border:1px solid #888;border-radius:6px}button{font:inherit;margin-top:1rem;padding:.5rem 1rem;border:0;border-radius:6px;background:#1a1a1a;color:#fff;cursor:pointer}p.note{color:#555;font-size:.875rem}</style></head><body>${body}</body></html>`,
     { status, headers: PAGE_HEADERS },
   );
 }
 
-function closed(): Response {
+export function closed(): Response {
   return page(
     'Payments unavailable',
     '<h1>This site is not taking payments right now.</h1><p>Nothing was charged. Try again later, or contact the site.</p>',
@@ -576,7 +576,7 @@ async function payTarget(
 }
 
 /** The page the visitor came from on the site, or the site's home page. */
-function returnPage(request: Request, site: string): string {
+export function returnPage(request: Request, site: string): string {
   const referrer = request.headers.get('referer');
   if (referrer) {
     try {

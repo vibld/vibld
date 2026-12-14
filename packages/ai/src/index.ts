@@ -391,6 +391,17 @@ export {
   quoteFiles,
   quoteGuidance,
 } from './quotes.ts';
+export {
+  ORDER_IMPORT,
+  ORDER_PATH,
+  ORDER_SCHEMA,
+  ORDER_SOURCE,
+  asksForOrdering,
+  importsOrder,
+  isOrderPath,
+  orderFiles,
+  orderingGuidance,
+} from './ordering.ts';
 export { QR_SOURCE } from './qr-source.ts';
 export {
   BOOKING_IMPORT,

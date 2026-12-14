@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { isQuoteForm, SUBMISSION_STATUSES } from '@vibld/core';
+import { statusesFor } from '@vibld/core';
 import type { SubmissionStatus } from '@vibld/core';
 import {
   exportFormResponses,
@@ -27,12 +27,15 @@ type Load =
     }
   | { kind: 'failed'; error: string };
 
-/** How each status of a quote request reads (D304). */
+/** How each status of a quote request (D304) or an order (D302) reads. */
 const STATUS_LABELS: Record<SubmissionStatus, string> = {
   new: 'New',
   quoted: 'Quoted',
   won: 'Won',
   lost: 'Lost',
+  ready: 'Ready',
+  'picked-up': 'Picked up',
+  canceled: 'Canceled',
 };
 
 /** When a response came, in the owner's own time and words. */
@@ -51,7 +54,8 @@ function when(iso: string): string {
  * (docs/decisions.md D281): newest first, one form or all, each removable,
  * with the email about new ones and an export of every one as CSV or JSON.
  * A response to a quote form carries a status the owner sets, new, quoted,
- * won or lost, and that form's list can show one status (D304).
+ * won or lost (D304), as does a pickup order, new, ready, picked up or
+ * canceled (D302), and that form's list can show one status.
  *
  * A site sends a form to `/__vibld/forms/<name>` on its own address, which
  * the build writes when a page has a form; apps/publish keeps what comes
@@ -282,7 +286,7 @@ export function FormsPanel({ projectId }: { projectId: string | null }) {
                   ))}
                 </select>
               </label>
-              {form !== null && isQuoteForm(form) ? (
+              {form !== null && statusesFor(form).length > 0 ? (
                 <label>
                   Status{' '}
                   <select
@@ -294,7 +298,7 @@ export function FormsPanel({ projectId }: { projectId: string | null }) {
                     }
                   >
                     <option value="">Any</option>
-                    {SUBMISSION_STATUSES.map((value) => (
+                    {statusesFor(form).map((value) => (
                       <option key={value} value={value}>
                         {STATUS_LABELS[value]}
                       </option>
@@ -343,7 +347,7 @@ export function FormsPanel({ projectId }: { projectId: string | null }) {
                       </div>
                     ))}
                   </dl>
-                  {isQuoteForm(submission.form) ? (
+                  {statusesFor(submission.form).length > 0 ? (
                     <label className="forms-inbox__status">
                       Status{' '}
                       <select
@@ -356,7 +360,7 @@ export function FormsPanel({ projectId }: { projectId: string | null }) {
                           )
                         }
                       >
-                        {SUBMISSION_STATUSES.map((value) => (
+                        {statusesFor(submission.form).map((value) => (
                           <option key={value} value={value}>
                             {STATUS_LABELS[value]}
                           </option>

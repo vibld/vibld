@@ -312,11 +312,35 @@ export function afterSubmitPath(
 }
 
 /**
- * Where the owner has got with a quote request (D304): new until they mark
- * it quoted, then won or lost.
+ * Where the owner has got with a response that carries a status: a quote
+ * request (D304) is new until they mark it quoted, then won or lost; a
+ * pickup order (D302) is new until it is ready, then picked up, or
+ * canceled. `statusesFor` says which a form's responses take.
  */
-export const SUBMISSION_STATUSES = ['new', 'quoted', 'won', 'lost'] as const;
+export const QUOTE_STATUSES = ['new', 'quoted', 'won', 'lost'] as const;
+export const ORDER_STATUSES = [
+  'new',
+  'ready',
+  'picked-up',
+  'canceled',
+] as const;
+export const SUBMISSION_STATUSES = [
+  'new',
+  'quoted',
+  'won',
+  'lost',
+  'ready',
+  'picked-up',
+  'canceled',
+] as const;
 export type SubmissionStatus = (typeof SUBMISSION_STATUSES)[number];
+
+/**
+ * A pickup order whose payment has not been confirmed: kept out of the
+ * inbox, its counts, its export and its email until Stripe says it is paid
+ * (D302), and never a status the owner sets.
+ */
+export const UNPAID_STATUS = 'unpaid';
 
 export function isSubmissionStatus(value: unknown): value is SubmissionStatus {
   return (SUBMISSION_STATUSES as readonly unknown[]).includes(value);
@@ -329,6 +353,20 @@ export function isSubmissionStatus(value: unknown): value is SubmissionStatus {
  */
 export function isQuoteForm(form: string): boolean {
   return /^(?:quote|estimate)s?(?:-|$)/.test(form);
+}
+
+/** The form a pickup order is a response to (D302, D272). */
+export const ORDER_FORM = 'order';
+
+export function isOrderForm(form: string): boolean {
+  return form === ORDER_FORM;
+}
+
+/** The statuses a form's responses take; none for an ordinary form. */
+export function statusesFor(form: string): readonly SubmissionStatus[] {
+  if (isQuoteForm(form)) return QUOTE_STATUSES;
+  if (isOrderForm(form)) return ORDER_STATUSES;
+  return [];
 }
 
 export interface StoredSubmission {
@@ -351,8 +389,8 @@ function csvCell(value: string): string {
 }
 
 /**
- * Responses as CSV: when, which form, the status where a quote form is
- * among them (D304), then one column per field in the order the fields
+ * Responses as CSV: when, which form, the status where a quote form or
+ * the order form is among them (D304, D302), then one column per field in the order the fields
  * first appear. Repeated values are joined with "; ".
  */
 export function submissionsCsv(rows: readonly StoredSubmission[]): string {
@@ -366,7 +404,7 @@ export function submissionsCsv(rows: readonly StoredSubmission[]): string {
       }
     }
   }
-  const quotes = rows.some((row) => isQuoteForm(row.form));
+  const quotes = rows.some((row) => statusesFor(row.form).length > 0);
   const header = [
     'submitted_at',
     'form',

@@ -5562,6 +5562,113 @@ export const OPENAPI = {
         },
       },
     },
+    '/api/order/{id}': {
+      parameters: [
+        {
+          name: 'id',
+          in: 'path',
+          required: true,
+          description: 'The project id the order link names.',
+          schema: { type: 'string', pattern: '^[A-Za-z0-9_-]{1,128}$' },
+        },
+      ],
+      post: {
+        operationId: 'placePickupOrder',
+        summary: 'A visitor on a published site placing a pickup order.',
+        description:
+          "D302. No sign-in: this is the link a site's order form posts to. The cart is priced from the menu the site was published with, never from the form. Redirects to Stripe Checkout on the owner's account; the order reaches the owner's Forms inbox once it is paid. Answers with an HTML page, never JSON.",
+        tags: ['Projects'],
+        security: [],
+        requestBody: {
+          required: true,
+          content: {
+            'application/x-www-form-urlencoded': {
+              schema: {
+                type: 'object',
+                required: ['cart', 'pickup', 'name', 'email'],
+                properties: {
+                  cart: {
+                    type: 'string',
+                    description:
+                      'Item ids and quantities, such as `latte:2,scone:1`.',
+                  },
+                  pickup: {
+                    type: 'string',
+                    description: 'The pickup time, as an ISO 8601 instant.',
+                  },
+                  name: { type: 'string' },
+                  email: { type: 'string' },
+                  phone: { type: 'string' },
+                  notes: { type: 'string' },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          '303': { description: 'On to Stripe Checkout.' },
+          '400': {
+            description: 'An order that cannot be placed, and why.',
+            content: { 'text/html': { schema: { type: 'string' } } },
+          },
+          '404': {
+            description: 'No such order link.',
+            content: { 'text/html': { schema: { type: 'string' } } },
+          },
+          '413': {
+            description: 'An order too large to read.',
+            content: { 'text/html': { schema: { type: 'string' } } },
+          },
+          '429': {
+            description: 'Too many orders started from this address.',
+            content: { 'text/html': { schema: { type: 'string' } } },
+          },
+          '503': {
+            description: 'The site is not taking orders now.',
+            content: { 'text/html': { schema: { type: 'string' } } },
+          },
+        },
+      },
+    },
+    '/api/order/{id}/paid': {
+      parameters: [
+        {
+          name: 'id',
+          in: 'path',
+          required: true,
+          description: 'The order id.',
+          schema: { type: 'string', format: 'uuid' },
+        },
+      ],
+      get: {
+        operationId: 'pickupOrderPaid',
+        summary: 'Where Stripe Checkout returns a visitor after paying.',
+        description:
+          'D302. No sign-in. Asks Stripe whether the session was paid, and sends the visitor back to the site.',
+        tags: ['Projects'],
+        security: [],
+        parameters: [
+          {
+            name: 'session',
+            in: 'query',
+            required: true,
+            description: 'The Checkout session id.',
+            schema: { type: 'string' },
+          },
+        ],
+        responses: {
+          '303': { description: 'Back to the site.' },
+          '404': {
+            description: 'No such order.',
+            content: { 'text/html': { schema: { type: 'string' } } },
+          },
+          '503': {
+            description: 'The site is not taking orders now.',
+            content: { 'text/html': { schema: { type: 'string' } } },
+          },
+        },
+      },
+    },
     '/api/projects/{id}/keys': {
       parameters: [
         {

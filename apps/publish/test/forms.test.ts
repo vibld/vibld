@@ -171,6 +171,23 @@ describe('forms on a published site (D281)', () => {
     assert.deepEqual(await rows(env), []);
   });
 
+  it('refuses a post to the pickup order form (D302)', async () => {
+    // Orders are written by vibld once a visitor starts paying; one posted
+    // here would look like a paid order in the owner's inbox.
+    const env = newEnv();
+    await publish(env);
+    const response = await worker.fetch(
+      post('/__vibld/forms/order', {
+        name: 'x',
+        items: '10 x Latte ($45.00)',
+        total: '$45.00',
+      }),
+      env,
+    );
+    assert.equal(response.status, 403);
+    assert.deepEqual(await rows(env), []);
+  });
+
   it('pretends to keep a honeypot response', async () => {
     const env = newEnv();
     await publish(env);

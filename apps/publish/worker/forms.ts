@@ -22,6 +22,7 @@ import {
   FORM_TURNSTILE_ACTION,
   FORMS_CONFIG_PATH,
   FORMS_PATH_PREFIX,
+  isOrderForm,
   MAX_FORM_BODY_BYTES,
   MAX_STORED_SUBMISSIONS,
   parseFormsConfig,
@@ -251,6 +252,13 @@ async function handleSubmit(
   const origin = request.headers.get('origin');
   if (origin !== null && origin !== url.origin) {
     return fail('This form only takes responses from its own site.', 403);
+  }
+
+  // Pickup orders (D302) are written by vibld once a visitor starts paying,
+  // never posted here: a post to the order form would land in the owner's
+  // inbox looking like a paid order.
+  if (isOrderForm(form)) {
+    return fail("Orders are placed from the site's order page.", 403);
   }
 
   const ip = request.headers.get('cf-connecting-ip');

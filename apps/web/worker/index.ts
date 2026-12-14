@@ -346,6 +346,13 @@ import {
   handleProjectPayments,
 } from './visitor-payments.ts';
 import type { ConnectStripe, PaymentsDeps } from './visitor-payments.ts';
+import {
+  handleOrder,
+  handleOrderPaid,
+  saveOrderMenu,
+  settleOrders,
+} from './pickup-orders.ts';
+import type { OrderStripe, OrdersDeps } from './pickup-orders.ts';
 import { handleSupabaseSync } from './supabase-sync.ts';
 import { handleSiteForms, sendFormEmails } from './site-forms.ts';
 
@@ -3122,6 +3129,16 @@ async function handlePublish(request: Request, env: Env): Promise<Response> {
   if (!published.ok) {
     return json({ error: published.error }, published.status);
   }
+  // The menu pickup orders are priced from (D302), as the site now shows
+  // it. The site is already up, so a failure here leaves orders on the
+  // menu last kept and is not the publish's failure.
+  if (env.DB) {
+    try {
+      await saveOrderMenu(env.DB, site.projectId, source.files, new Date());
+    } catch (error) {
+      console.error('order menu not kept', error);
+    }
+  }
   // The history a rollback picks from (D219). The site is already up, so a
   // failure here costs the list one entry and is not the publish's failure.
   if (source.revision !== null && env.DB) {
@@ -3594,15 +3611,31 @@ export default {
     ctx: ExecutionContext,
   ): Promise<void> {
     if (event?.cron === FORMS_EMAIL_CRON) {
+      // Pickup orders a visitor paid for but did not come back from (D302)
+      // are settled first, so their email goes in this same sweep.
       ctx.waitUntil(
-        sendFormEmails(env).then(
-          (result) => {
-            if (result.sent + result.failed > 0) {
-              console.log(JSON.stringify({ event: 'form_emails', ...result }));
-            }
-          },
-          (error: unknown) => console.error('form emails failed', error),
-        ),
+        settleOrders(env, { stripe: orderStripe(env) })
+          .then(
+            (settled) => {
+              if (settled.paid + settled.dropped > 0) {
+                console.log(
+                  JSON.stringify({ event: 'orders_settled', ...settled }),
+                );
+              }
+            },
+            (error: unknown) => console.error('order settling failed', error),
+          )
+          .then(() => sendFormEmails(env))
+          .then(
+            (result) => {
+              if (result.sent + result.failed > 0) {
+                console.log(
+                  JSON.stringify({ event: 'form_emails', ...result }),
+                );
+              }
+            },
+            (error: unknown) => console.error('form emails failed', error),
+          ),
       );
       return;
     }
@@ -4421,6 +4454,83 @@ function connectStripe(env: Env): ConnectStripe | null {
   };
 }
 
+/**
+ * Stripe as pickup orders use it (D302): a Checkout Session of the cart's
+ * lines on the owner's account, charged directly with vibld's fee on top,
+ * and reading back whether it was paid.
+ */
+function orderStripe(env: Env): OrderStripe | null {
+  if (!stripeConfigured(env) || env.VIBLD_VISITOR_PAYMENTS !== 'on') {
+    return null;
+  }
+  const stripe = createStripeClient(env);
+  return {
+    createOrderCheckout: async (accountId, checkout) => {
+      const session = await stripe.checkout.sessions.create(
+        {
+          mode: 'payment',
+          // Instant methods only (cards, with Apple Pay and Google Pay): a
+          // delayed one such as a bank debit completes the session unpaid,
+          // and the order would be removed before the money arrived.
+          payment_method_types: ['card'],
+          line_items: checkout.lines.map((line) => ({
+            quantity: line.quantity,
+            price_data: {
+              currency: 'usd',
+              unit_amount: line.unitCents,
+              product_data: { name: line.name },
+            },
+          })),
+          customer_email: checkout.customerEmail,
+          expires_at: checkout.expiresAt,
+          payment_intent_data: {
+            ...(checkout.feeCents > 0
+              ? { application_fee_amount: checkout.feeCents }
+              : {}),
+            metadata: checkout.metadata,
+          },
+          metadata: checkout.metadata,
+          success_url: checkout.successUrl,
+          cancel_url: checkout.cancelUrl,
+        },
+        { stripeAccount: accountId },
+      );
+      if (!session.url) throw new Error('Checkout returned no URL.');
+      return { id: session.id, url: session.url };
+    },
+    readCheckout: async (accountId, sessionId) => {
+      try {
+        const session = await stripe.checkout.sessions.retrieve(
+          sessionId,
+          {},
+          { stripeAccount: accountId },
+        );
+        if (session.payment_status === 'paid') return 'paid';
+        return session.status === 'expired' ? 'expired' : 'open';
+      } catch (error) {
+        const code = (error as { code?: string; type?: string }) ?? {};
+        if (
+          code.type === 'StripePermissionError' ||
+          code.code === 'account_invalid' ||
+          code.code === 'resource_missing'
+        ) {
+          return 'gone';
+        }
+        throw error;
+      }
+    },
+  };
+}
+
+function ordersDeps(env: Env): OrdersDeps {
+  const payments = paymentsDeps(env);
+  return {
+    stripe: orderStripe(env),
+    paidPlan: payments.paidPlan,
+    allowVisitor: payments.allowVisitor,
+  };
+}
+
 function paymentsDeps(env: Env): PaymentsDeps {
   return {
     resolvePrincipal: (req) => resolvePrincipal(req, env),
@@ -4964,6 +5074,18 @@ async function route(
       paymentsDeps(env),
       request.headers.get('CF-Connecting-IP') ?? 'unknown',
     );
+  }
+  // Pickup orders on published sites (D302, `pickup-orders.ts`).
+  if (pathname === '/api/order/:id') {
+    return handleOrder(
+      request,
+      env,
+      ordersDeps(env),
+      request.headers.get('CF-Connecting-IP') ?? 'unknown',
+    );
+  }
+  if (pathname === '/api/order/:id/paid') {
+    return handleOrderPaid(request, env, ordersDeps(env));
   }
 
   if (pathname === '/api/github/connect') {

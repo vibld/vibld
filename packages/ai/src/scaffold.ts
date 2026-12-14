@@ -14,6 +14,7 @@ import { isMarkdownPath, markdownFiles } from './markdown.ts';
 import { bookingEmbedFiles, isBookingEmbedPath } from './booking.ts';
 import { isLocalBusinessPath, localBusinessFiles } from './local-business.ts';
 import { isMenuPath, menuFiles } from './menus.ts';
+import { isOrderPath, orderFiles } from './ordering.ts';
 import { isQuotePath, quoteFiles } from './quotes.ts';
 import {
   bookingNativeFiles,
@@ -86,6 +87,7 @@ export { STYLE_TOKENS_MARKER, STYLE_TOKENS_PATH };
  * (`ui-components.ts`, D206), the booking and local business files
  * (`booking.ts`, `local-business.ts`, `booking-native.ts`, D300), the
  * menu files (`menus.ts`, D301), the quote component (`quotes.ts`, D304),
+ * the order component (`ordering.ts`, D302),
  * or a gallery style's tokens. A
  * background, scene, language or component path in `owned` (see
  * `ownedTemplatePaths`) is the project's own file, and the model's.
@@ -113,6 +115,7 @@ function isEffectOrComponentPath(path: string): boolean {
     isLocalBusinessPath(path) ||
     isMenuPath(path) ||
     isQuotePath(path) ||
+    isOrderPath(path) ||
     isBookingNativePath(path) ||
     isUiTemplatePath(path)
   );
@@ -163,11 +166,12 @@ export function projectFileCount(files: readonly ProjectFile[]): number {
  * figure engine (D246), the language file, the Markdown file (D241), the
  * booking and local business files (D300), the menu component and its QR
  * encoder (D301), the native booking component, migration and email
- * function (D300), the quote component (D304) and every component. What a project may hold past its
+ * function (D300), the quote component (D304), the order component
+ * (D302) and every component. What a project may hold past its
  * own limit.
  */
 export const MAX_VIBLD_FILES =
-  SCAFFOLD_PATHS.length + 1 + BACKDROPS.length + 12 + UI_COMPONENTS.length;
+  SCAFFOLD_PATHS.length + 1 + BACKDROPS.length + 13 + UI_COMPONENTS.length;
 
 /** A package beyond the stack, as an outline declares it. */
 export interface ExtraDependency {
@@ -1210,6 +1214,7 @@ function scaffolded(
       ...localBusinessFiles(own),
       ...menuFiles(own),
       ...quoteFiles(own),
+      ...orderFiles(own),
       ...bookingNativeFiles(own),
       ...uiComponentFiles(own),
     ];
@@ -1226,6 +1231,7 @@ function scaffolded(
     ...localBusinessFiles(files),
     ...menuFiles(files),
     ...quoteFiles(files),
+    ...orderFiles(files),
     ...bookingNativeFiles(files),
     ...uiComponentFiles(files),
   ].filter((file) => !present.has(file.path));

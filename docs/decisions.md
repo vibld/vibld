@@ -1219,7 +1219,29 @@ ordering and quote screens vibld's designs draw saved nothing.
   decision card D302, "Build pickup ordering").** Cart, pickup time and
   payment through vibld's Stripe Connect (D282, D286, D287), the order
   written to the owner's Supabase and emailed to the kitchen. No delivery
-  in the first version. Built after Stripe Connect.
+  in the first version. Built after Stripe Connect, with orders in the
+  Forms inbox (D272) rather than the owner's Supabase:
+  `packages/ai/src/ordering.ts` writes `src/components/order.tsx` when a
+  page imports it, drawing the owner's menu, `src/content/order.json`
+  (items with prices, the place's time zone, opening hours and lead time).
+  The form posts item ids and quantities, never prices, to
+  `POST /api/order/:projectId`, the link the site reads as
+  `VITE_PAY_ORDER`. vibld prices the cart from the menu as last published
+  (`order_menus`, `0066_pickup_orders.sql`, kept on each publish), checks
+  the pickup time against the hours, writes the order as an `unpaid`
+  response to the `order` form and sends the visitor to Checkout on the
+  owner's connected account, with vibld's fee as on a payment link (D286).
+  The return from Checkout, or a per-minute check with Stripe for a visitor
+  who never returns, makes the order `new`; until then it is in neither the
+  inbox, its export, nor its email, and an expired session's order is
+  removed. An order moves through new, ready, picked up and canceled.
+- **D272. Pickup orders land in the Forms inbox (Claude, 2026-10-27, at
+  the coordinator's direction under Chris's standing instruction to make
+  reversible calls without him).** A paid order is a response to the
+  `order` form in the Forms tab, with the inbox email and export, as quote
+  requests are (D304), rather than a row in the owner's Supabase as D302
+  first said: it then works for every owner with Stripe connected, with no
+  Supabase to set up. The owner's Stripe dashboard records every payment.
 - **D303. Health sites collect no health information (Chris, 2026-10-27:
   decision card D303, "PHI-free rule").** Generated clinic, dental and
   therapy sites take no intake forms, symptoms or insurance details;

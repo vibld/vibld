@@ -235,7 +235,7 @@ describe('what a build reserves for its own prompt text', () => {
     'sequence timeline chart select combobox dialog popover security fintech',
     'health wellness education nonprofit game music photography travel',
     'real estate legal crypto ai video hero cinematic editorial 3d',
-    'free estimate',
+    'free estimate online ordering',
   ].join(' ');
 
   // A request for bookings the site takes itself pulls in native booking

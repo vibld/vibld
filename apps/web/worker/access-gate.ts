@@ -206,6 +206,11 @@ export const UNGATED_PATHS: Readonly<Record<string, string>> = {
   // payments is the owner's standing, checked inside the handler (a site
   // taken down or held, or an owner banned, takes none).
   '/api/pay/:id': "a site's visitor paying its owner, with no vibld account",
+  // A visitor's pickup order (D302), and the way back from paying for it,
+  // on the same terms as a payment link: no vibld account, and the owner's
+  // standing checked inside the handler.
+  '/api/order/:id': "a site's visitor ordering from its owner",
+  '/api/order/:id/paid': "a site's visitor back from paying for an order",
   '/api/access/status': 'this is the endpoint that reports the refusal',
   // A readout of the caller's own balance. Hiding it would leave somebody
   // who was invited, spent, and then had access revoked with no way to see
@@ -483,6 +488,10 @@ export const PROJECT_SUPABASE_PROJECTS_ROUTE =
 export const PROJECT_PAYMENTS_ROUTE = '/api/projects/:id/payments';
 /** One payment's link, by the payment's id (D282, `visitor-payments.ts`). */
 export const PAY_ROUTE = '/api/pay/:id';
+/** A visitor's pickup order, by the project's id (D302, `pickup-orders.ts`). */
+export const ORDER_ROUTE = '/api/order/:id';
+/** Back from paying for one, by the order's id (D302, `pickup-orders.ts`). */
+export const ORDER_PAID_ROUTE = '/api/order/:id/paid';
 /**
  * A share link's routes carry its token rather than a project id, and are
  * named the same way for the same reason (`share-handlers.ts`).
@@ -512,6 +521,8 @@ const PROJECT_SUPABASE_PROJECTS =
   /^\/api\/projects\/([^/]+)\/supabase\/projects$/;
 const PROJECT_PAYMENTS = /^\/api\/projects\/([^/]+)\/payments$/;
 const PAY = /^\/api\/pay\/([^/]+)$/;
+const ORDER = /^\/api\/order\/([^/]+)$/;
+const ORDER_PAID = /^\/api\/order\/([^/]+)\/paid$/;
 const SHARE_VIEW = /^\/api\/share\/([^/]+)$/;
 const SHARE_PREVIEW = /^\/api\/share\/([^/]+)\/preview$/;
 const SHARE_REMIX = /^\/api\/share\/([^/]+)\/remix$/;
@@ -538,6 +549,8 @@ export function routeKeyFor(pathname: string): string {
   }
   if (PROJECT_PAYMENTS.test(pathname)) return PROJECT_PAYMENTS_ROUTE;
   if (PAY.test(pathname)) return PAY_ROUTE;
+  if (ORDER.test(pathname)) return ORDER_ROUTE;
+  if (ORDER_PAID.test(pathname)) return ORDER_PAID_ROUTE;
   if (PROJECT_ITEM.test(pathname)) return PROJECT_ITEM_ROUTE;
   if (SHARE_PREVIEW.test(pathname)) return SHARE_PREVIEW_ROUTE;
   if (SHARE_REMIX.test(pathname)) return SHARE_REMIX_ROUTE;
@@ -573,6 +586,7 @@ export function projectIdInPath(pathname: string): string | null {
       PROJECT_SUPABASE_CONNECT.exec(pathname) ??
       PROJECT_SUPABASE_PROJECTS.exec(pathname) ??
       PROJECT_PAYMENTS.exec(pathname) ??
+      ORDER.exec(pathname) ??
       PROJECT_ITEM.exec(pathname),
   );
 }
@@ -589,6 +603,11 @@ export function shareTokenInPath(pathname: string): string | null {
 /** The id in a payment link's path, still to be checked for shape. */
 export function payItemIdInPath(pathname: string): string | null {
   return segment(PAY.exec(pathname));
+}
+
+/** The order's id in the path back from paying, still to be checked. */
+export function orderIdInPath(pathname: string): string | null {
+  return segment(ORDER_PAID.exec(pathname));
 }
 
 /** The id in a run route's path, still to be checked for shape. */

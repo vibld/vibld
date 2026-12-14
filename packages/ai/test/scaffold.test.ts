@@ -37,6 +37,7 @@ import { MARKDOWN_PATH } from '../src/markdown.ts';
 import { BOOKING_EMBED_PATH } from '../src/booking.ts';
 import { LOCAL_BUSINESS_PATH } from '../src/local-business.ts';
 import { MENU_PATH, QR_PATH } from '../src/menus.ts';
+import { ORDER_PATH } from '../src/ordering.ts';
 import { QUOTE_PATH } from '../src/quotes.ts';
 import { BOOKING_NOTIFY_PATH, BOOKING_PATH } from '../src/booking-native.ts';
 import { OPTIONAL_PACKAGES, stackDependencies } from '../src/stack.ts';
@@ -708,7 +709,7 @@ describe("Vibld's own files and the file limit (D236)", () => {
   it('number at most one per reserved path', () => {
     assert.equal(
       MAX_VIBLD_FILES,
-      SCAFFOLD_PATHS.length + 1 + BACKDROPS.length + 12 + UI_COMPONENTS.length,
+      SCAFFOLD_PATHS.length + 1 + BACKDROPS.length + 13 + UI_COMPONENTS.length,
     );
     const paths = new Set([
       ...SCAFFOLD_PATHS,
@@ -723,6 +724,7 @@ describe("Vibld's own files and the file limit (D236)", () => {
       MENU_PATH,
       QR_PATH,
       QUOTE_PATH,
+      ORDER_PATH,
       BOOKING_PATH,
       'supabase/migrations/20261027000000_vibld_booking.sql',
       BOOKING_NOTIFY_PATH,

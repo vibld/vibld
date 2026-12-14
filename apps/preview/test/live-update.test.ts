@@ -239,7 +239,7 @@ describe('where an update may write', () => {
       path: `src/f${i}.ts`,
       content: '',
     }));
-    assert.match(filesProblem(many) ?? '', /at most 90 files/);
+    assert.match(filesProblem(many) ?? '', /at most 91 files/);
     assert.match(
       filesProblem([
         { path: 'src/big.ts', content: 'x'.repeat(MAX_UPDATE_CONTENT_CHARS) },

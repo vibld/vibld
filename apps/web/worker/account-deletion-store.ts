@@ -526,6 +526,8 @@ export class AccountDeletionStore {
         WHERE project_id = ?1 OR project_id IN (${owned})`,
       `DELETE FROM payment_items
         WHERE project_id = ?1 OR project_id IN (${owned})`,
+      `DELETE FROM order_menus
+        WHERE project_id = ?1 OR project_id IN (${owned})`,
       `DELETE FROM project_media WHERE user_id = ?1`,
       `DELETE FROM projects WHERE user_id = ?1`,
     ]) {
@@ -534,7 +536,7 @@ export class AccountDeletionStore {
   }
 
   /** Statements `deleteProjectRows` makes, for the nightly allowance. */
-  static readonly PROJECT_ROW_QUERIES = 8;
+  static readonly PROJECT_ROW_QUERIES = 9;
 
   /**
    * Everything else keyed to the person that is not kept: the GitHub

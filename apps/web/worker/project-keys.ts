@@ -2,6 +2,9 @@ import {
   MAX_PROJECT_KEYS,
   SUPABASE_OAUTH_KEY,
   isPaymentKeyName,
+  ORDER_KEY_NAME,
+  ORDER_MENU_PATH,
+  ORDER_ROUTE_PREFIX,
   keyKind,
   keyNameProblem,
   keyValueProblem,
@@ -291,7 +294,8 @@ export async function projectKeysFor(
  * `files` as the sandbox should have them for this project: with its keys
  * as `.env.local` where it has any (`withKeysFile`), and, given this
  * deployment's `origin`, each of its payments' links (D282,
- * `paymentKeysFor`), which take the place of any key of the same name.
+ * `paymentKeysFor`) and the order link where it has a pickup menu (D302),
+ * which take the place of any key of the same name.
  * Unchanged without a project. Where its keys cannot be read, a preview or
  * a publish goes ahead without them rather than failing, and without any
  * keys file the project holds itself, which could bring back a removed
@@ -308,6 +312,14 @@ export async function filesWithKeys<T extends ProjectFile>(
   const payments = origin
     ? await paymentKeysFor(env, userId, projectId, origin)
     : [];
+  // The link a pickup menu sends its orders to (D302), where the code has
+  // one; vibld's own, so no owner's payment can take its name.
+  if (origin && files.some((file) => file.path === ORDER_MENU_PATH)) {
+    payments.push({
+      name: ORDER_KEY_NAME,
+      value: `${origin}${ORDER_ROUTE_PREFIX}${encodeURIComponent(projectId)}`,
+    });
+  }
   try {
     const keys = await projectKeysFor(env, userId, projectId);
     return withKeysFile(files, [
