@@ -5,7 +5,13 @@ import { RUN_ABANDONED_AFTER_MS, RUN_STEP_TIMEOUT_MS } from '@vibld/ai';
 import {
   REPAIR_BUILD_ALLOWANCE_MS,
   REPAIR_STEP_TIMEOUT_MS,
+  REVIEW_ALLOWANCE_MS,
+  REVIEW_CALL_TIMEOUT_MS,
 } from '../worker/generation-run.ts';
+import {
+  RENDER_CLOSE_TIMEOUT_MS,
+  RENDER_DEADLINE_MS,
+} from '../worker/render-check.ts';
 import { LEDGER_CALL_TIMEOUT_MS } from '../worker/reserve.ts';
 import {
   BUILD_CALL_TIMEOUT_MS,
@@ -135,7 +141,18 @@ describe('how long a repair is allowed to take', () => {
     // the same model, asked for the same kind of thing.
     assert.equal(
       REPAIR_STEP_TIMEOUT_MS,
-      RUN_STEP_TIMEOUT_MS + REPAIR_BUILD_ALLOWANCE_MS,
+      RUN_STEP_TIMEOUT_MS + REPAIR_BUILD_ALLOWANCE_MS + REVIEW_ALLOWANCE_MS,
+    );
+  });
+
+  it('funds the visual review and both renders (D266)', () => {
+    // The review, the touch after it, and a render after each build, each
+    // closed within its own bound: waits the build allowance does not hold.
+    assert.ok(
+      REVIEW_ALLOWANCE_MS >=
+        REVIEW_CALL_TIMEOUT_MS +
+          LEDGER_CALL_TIMEOUT_MS +
+          2 * (RENDER_DEADLINE_MS + RENDER_CLOSE_TIMEOUT_MS),
     );
   });
 

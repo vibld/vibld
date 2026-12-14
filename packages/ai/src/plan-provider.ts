@@ -41,7 +41,7 @@ import { menuGuidance } from './menus.ts';
 import { quoteGuidance } from './quotes.ts';
 import { motionGuidance } from './motion.ts';
 import { surfaceGuidance } from './surfaces.ts';
-import { stockPhotoSection } from './stock-photos.ts';
+import { MEDIA_PLACEMENT_RULE, stockPhotoSection } from './stock-photos.ts';
 import type { StockPhoto } from './stock-photos.ts';
 import { diagramGuidance } from './diagrams.ts';
 import { primitiveGuidance } from './primitives.ts';
@@ -736,7 +736,7 @@ export function mediaSection(
     const poster = entry.posterPath ? `, poster /${entry.posterPath}` : '';
     return `- /${entry.path} (${entry.kind}${poster})${alt ? `: ${JSON.stringify(alt)}` : ''}`;
   });
-  return `The person has uploaded these files. They are served at exactly these absolute paths in the preview and on the published site. Use them where the request calls for imagery or footage: reference each by its absolute path as a string (src="/media/hero.mp4"), never import it and never copy it into the project. Use the text given with each one as its alt text. A video goes in <video autoPlay muted loop playsInline> (the React prop names) with its poster when it has one, and under prefers-reduced-motion shows the poster instead. Never reference a /media/ path that is not in this list.
+  return `The person has uploaded these files. They are served at exactly these absolute paths in the preview and on the published site. Use them where the request calls for imagery or footage: reference each by its absolute path as a string (src="/media/hero.mp4"), never import it and never copy it into the project. Use the text given with each one as its alt text. A video goes in <video autoPlay muted loop playsInline> (the React prop names) with its poster when it has one, and under prefers-reduced-motion shows the poster instead. It starts at opacity 0 and fades in over about 600ms on loadeddata, sits on a background the color of the clip's edges, and gets no CSS transition of its own; a loop whose last frame does not match its first fades out and back in over its last and first 250ms. ${MEDIA_PLACEMENT_RULE} Never reference a /media/ path that is not in this list.
 
 --- BEGIN MEDIA LIBRARY ---
 ${lines.join('\n')}

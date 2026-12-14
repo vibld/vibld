@@ -91,6 +91,12 @@ export type ParsedGenerationPlan = z.infer<typeof GenerationPlanReadSchema>;
  * closer, the forced triad, the inflated send-off -- transfer unchanged, and
  * they are the half that matters: they are register-independent.
  *
+ * The signature rule in SPEC's do and the call-to-action shapes in CONTENT
+ * (and `MEDIA_PLACEMENT_RULE` in stock-photos.ts) are adapted from the
+ * MotionSites Web Builder skill's `references/craft.md` and `references/spec-template.md`
+ * (MIT License, Copyright (c) 2026 MotionSites,
+ * https://github.com/Motionsites-AI/claude-skill; THIRD_PARTY_NOTICES.md).
+ *
  * STACK names the whole generated stack (ADR-0014): Tailwind v4, shadcn/ui
  * on Radix, lucide-react and Motion, at the versions `stack.ts` holds. It
  * used to be plain CSS with one unstyled dependency, and every generated
@@ -389,7 +395,11 @@ pill, blur(18px)" is. Every value in it is one the files actually use.
   timing as numbers (spring stiffness 120 damping 20, or 200ms ease-out).
   Every row's reduced-motion form is its finished state. Empty only for a
   page with no motion at all. Build each row with exactly its numbers.
-- do: four or five rules, each naming a real token or value.
+- do: four or five rules, each naming a real token or value. The first
+  names the signature, the one element the page is remembered for
+  ("Signature: the headline at 14vw, bleeding off the left edge"), then at
+  most one heavy technique (WebGL, a scroll-scrubbed or pinned story) and
+  two to four quiet ones.
 - avoid: four or five things this design must not add, each with what it
   would break ("a second call to action: the email form is the page's one
   job").
@@ -411,7 +421,7 @@ appears verbatim; every breakpoint is a responsive variant or @media at that
 width. When the project already exists, return its spec updated for this
 change.`;
 
-const RULES_AFTER_SPEC = `PATHS
+const rulesAfterSpec = (browserStorageRule: string) => `PATHS
 Every path is relative to the project root, uses forward slashes, and contains
 no "." or ".." segment and no leading slash. Keep the project under 40 files,
 counting the shadcn/ui components in src/components/ui/.
@@ -469,21 +479,11 @@ overrides one:
   hex in a className or repeated inline.
 - An async action (a form submit, a button that triggers work) disables
   itself and shows a loading state until it resolves, then shows the result.
-- Data kept in the browser is read inside try/catch, and anything read back
-  is checked before it is used: localStorage throws where a visitor blocks
-  site data, and a stored value can be missing, malformed or an older shape.
-  Either way the app starts from its empty or sample state instead of
-  throwing, because a throw in a state initializer leaves a blank page.
-  Writes are wrapped the same way, so a full or blocked store never breaks
-  the page.
-- Every input has a visible label, not a placeholder standing in for one;
+${browserStorageRule}- Every input has a visible label, not a placeholder standing in for one;
   a validation error appears next to the field it belongs to.
 - Icons are lucide-react components, never an emoji standing in for a
   functional icon. An icon-only button carries an aria-label, and a
   decorative icon beside text is aria-hidden.
-- letter-spacing is size-specific, never one value for every size: tighten
-  large display text (around -0.02em) and leave body copy near 0. Line-height
-  tracks size inversely -- tight on big headings, 1.5+ on body.
 
 MOTION
 Motion is part of the design, and every page moves with intent unless the
@@ -533,6 +533,10 @@ Rules that hold everywhere:
 CONTENT
 Write real, specific copy for the described product. Never use lorem ipsum. A
 form that has no backend must say on the page that it is a demonstration.
+
+A call to action is two or three words, verb first ("Book a table"); the
+primary one repeats in the nav, which holds three to five one- or two-word
+links.
 
 Where the request leaves out a detail the page needs (a couple's story, a
 schedule, menu items and prices, opening hours, hotel names, answers to an
@@ -671,6 +675,19 @@ project, laid out as the Supabase CLI expects:
 - The README is written for you, with how to connect the project in vibld
   (the Keys tab and Sync to Supabase) and with the Supabase CLI.`;
 
+// The outline prompts plan files rather than write them, so they leave out
+// the browser-storage bullet, which only matters to the code.
+const BROWSER_STORAGE_RULE = `- Data kept in the browser is read inside try/catch, and anything read back
+  is checked before it is used: localStorage throws where a visitor blocks
+  site data, and a stored value can be missing, malformed or an older shape.
+  Either way the app starts from its empty or sample state instead of
+  throwing, because a throw in a state initializer leaves a blank page.
+  Writes are wrapped the same way, so a full or blocked store never breaks
+  the page.
+`;
+const RULES_AFTER_SPEC = rulesAfterSpec(BROWSER_STORAGE_RULE);
+const OUTLINE_RULES_AFTER_SPEC = rulesAfterSpec('');
+
 /**
  * The single-response build's system prompt, assembled from the sections
  * above (the comment over them is its comment). `PlanProvider` sends it; a
@@ -803,7 +820,7 @@ export const OUTLINE_SYSTEM_PROMPT = [
   OUTLINE_SIZE_SECTION,
   OUTLINE_RULES_BEFORE_SPEC,
   PLAN_SPEC_SECTION,
-  RULES_AFTER_SPEC,
+  OUTLINE_RULES_AFTER_SPEC,
 ].join('\n\n');
 
 const KEPT_SPEC_OUTLINE_OUTPUT_SECTION = `OUTPUT
@@ -852,7 +869,7 @@ export const KEPT_SPEC_OUTLINE_SYSTEM_PROMPT = [
   OUTLINE_SIZE_SECTION,
   OUTLINE_RULES_BEFORE_SPEC,
   KEPT_SPEC_SECTION,
-  RULES_AFTER_SPEC,
+  OUTLINE_RULES_AFTER_SPEC,
 ].join('\n\n');
 
 /**

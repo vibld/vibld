@@ -161,6 +161,28 @@ export type {
   UnfollowedReference,
 } from './dependents.ts';
 export { keepingRecordOf, repairPromptFor, withRecordOf } from './repair.ts';
+export {
+  MAX_RENDER_ENTRIES,
+  MAX_RENDER_ENTRY_CHARS,
+  RENDER_VIEWS,
+  REVIEW_AXES,
+  REVIEW_MAX_TOKENS,
+  VISUAL_REVIEW_OUTPUT,
+  VISUAL_REVIEW_SYSTEM_PROMPT,
+  addUsage,
+  readVisualReview,
+  renderFindings,
+  reviewAverage,
+  reviewFindings,
+  reviewPasses,
+  visualReviewPrompt,
+} from './visual-review.ts';
+export type {
+  RenderReport,
+  RenderView,
+  RenderViewName,
+  VisualReview,
+} from './visual-review.ts';
 export type { ParsedGenerationPlan } from './plan-schema.ts';
 export {
   DRAFT_MOCKUP_STYLE_PREAMBLE,

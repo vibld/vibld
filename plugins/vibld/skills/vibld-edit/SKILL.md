@@ -48,8 +48,46 @@ calls (Free 50, Build 500, Ship 2,000), reads as much as writes.
    preview is ready) and fix what the compiler reports. Then look at the
    page with `take_screenshot`, at phone width as well as desktop when the
    change affects layout.
-6. **Tell the person** what changed, and that the previous version is one
+6. **Review what you see** when the change is visual (see "Reviewing a
+   page" below), fix what it finds, and look again, at most three rounds.
+7. **Tell the person** what changed, and that the previous version is one
    `restore_checkpoint` away.
+
+## Reviewing a page
+
+Take a screenshot at desktop and at phone width and judge them honestly;
+most first drafts score 6 or 7.
+
+Fix these first, whatever the scores: text that cannot be read over an
+image or video, elements that overlap when they should not, a page that
+scrolls sideways on a phone, a navigation that wraps onto two lines, a
+display font that fell back to a system font, a desktop hero so tall it
+hides its call to action, and placeholder or filler copy.
+
+Then score each from 1 to 10:
+
+| Axis              | What a 10 looks like                                                      |
+| ----------------- | ------------------------------------------------------------------------- |
+| First glance      | One focal point; clear within three seconds; made for this subject        |
+| Signature         | One memorable element someone would screenshot                            |
+| Typography        | Large, tightly tracked display type; calm body; a consistent scale        |
+| Composition       | Deliberate space, aligned edges, headline to message to action            |
+| Color and light   | A small palette, one accent used with intent, text protected over imagery |
+| Media integration | Images and video cropped and placed on purpose, no text on the busy part  |
+| Mobile            | Designed for the phone: type rescaled, media re-cropped, 44px tap targets |
+| Copy              | Specific and short; calls to action start with a verb                     |
+| Polish            | Consistent radii, borders and spacing; nothing clipped or misaligned      |
+| Fit to DESIGN.md  | What the spec says should be visible is visible, as it describes          |
+
+The page is done at an average of 8 or more with no score under 7. Until
+then, fix the three weakest, each written as values rather than adjectives
+("h1 from 64px to clamp(56px, 8vw, 128px), letter-spacing -0.04em", not
+"make the headline bolder"), and keep to DESIGN.md's palette, fonts and
+copy unless one of them is the problem.
+
+The rubric is adapted from the MotionSites Web Builder skill
+(https://github.com/Motionsites-AI/claude-skill, `references/review.md`,
+MIT License, Copyright (c) 2026 MotionSites).
 
 ## When a write is refused
 

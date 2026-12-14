@@ -1599,3 +1599,206 @@ describe('judging a design repair', () => {
     assert.equal(record[0]!.content, original.content);
   });
 });
+
+describe('looking at the page (D266)', () => {
+  const DIST = [{ path: 'index.html', content: '<!doctype html>' }];
+  const CLEAN_VIEW = {
+    errors: [],
+    failedRequests: [],
+    horizontalOverflow: false,
+    overflowing: [],
+    brokenImages: [],
+    brokenVideos: [],
+    fontsLoaded: [],
+    visibleText: 120,
+  };
+  const SHOT = { mediaType: 'image/jpeg' as const, data: 'AAAA' };
+  const rendered = (overflow = false) => ({
+    report: {
+      views: [
+        { ...CLEAN_VIEW, name: 'desktop' as const },
+        {
+          ...CLEAN_VIEW,
+          name: 'phone' as const,
+          horizontalOverflow: overflow,
+          overflowing: overflow ? ['div.hero'] : [],
+        },
+      ],
+    },
+    shots: [SHOT, SHOT],
+  });
+  const scores = (score: number) =>
+    Object.fromEntries(
+      [
+        'firstGlance',
+        'signature',
+        'typography',
+        'composition',
+        'color',
+        'media',
+        'mobile',
+        'copy',
+        'polish',
+        'fit',
+      ].map((key) => [key, score]),
+    );
+  const REVIEW_USAGE = {
+    inputTokens: 3_000,
+    outputTokens: 400,
+    cacheReadInputTokens: 0,
+    cacheWriteInputTokens: 0,
+  };
+
+  it('renders a build that passed and buys nothing when the page is clean', async () => {
+    const { spy, deps: d } = deps({ ok: true, files: DIST } as never);
+    let renders = 0;
+    const outcome = await verifyAndRepair(ENV, PARAMS, ACCEPTED, {
+      ...d,
+      render: async () => {
+        renders += 1;
+        return rendered();
+      },
+    });
+    assert.equal(renders, 1);
+    assert.deepEqual(outcome, { built: true });
+    assert.equal(spy.reserves, 0);
+  });
+
+  it('hands what the browser saw to a repair', async () => {
+    const { spy, deps: d } = deps({ ok: true, files: DIST } as never, {
+      rebuild: { ok: true, files: DIST } as never,
+    });
+    let renders = 0;
+    const outcome = await verifyAndRepair(ENV, PARAMS, ACCEPTED, {
+      ...d,
+      // The repaired page no longer scrolls sideways.
+      render: async () => {
+        renders += 1;
+        return rendered(renders === 1);
+      },
+    });
+    assert.equal(outcome.renderErrors, 1);
+    assert.equal(outcome.renderErrorsAfter, 0);
+    assert.equal(outcome.repaired, true);
+    assert.equal(spy.generates.length, 1);
+    assert.match(spy.generates[0]!.prompt, /render-overflow/);
+    assert.match(spy.generates[0]!.prompt, /div\.hero/);
+  });
+
+  it('leaves a page the review passes alone, and pays only for the review', async () => {
+    const { spy, deps: d } = deps({ ok: true, files: DIST } as never);
+    const outcome = await verifyAndRepair(ENV, PARAMS, ACCEPTED, {
+      ...d,
+      render: async () => rendered(),
+      review: async () => ({
+        review: { scores: scores(8), blocking: [], fixes: [] } as never,
+        usage: REVIEW_USAGE,
+      }),
+    });
+    assert.equal(outcome.built, true);
+    assert.deepEqual(outcome.review, { average: 8, passed: true });
+    assert.equal(spy.reserves, 1);
+    assert.equal(spy.generates.length, 0, 'a passing page was repaired');
+    assert.equal(spy.settles.length, 1);
+    assert.deepEqual(spy.settles[0]!.usage, REVIEW_USAGE);
+    assert.equal(outcome.trace?.runId, 'run_1:review');
+  });
+
+  it("hands a failing review's changes to the repair, from one hold", async () => {
+    const { spy, deps: d } = deps({ ok: true, files: DIST } as never, {
+      rebuild: { ok: true, files: DIST } as never,
+    });
+    const outcome = await verifyAndRepair(ENV, PARAMS, ACCEPTED, {
+      ...d,
+      render: async () => rendered(),
+      review: async () => ({
+        review: {
+          scores: { ...scores(8), typography: 5 },
+          blocking: [],
+          fixes: [
+            {
+              axis: 'typography',
+              change: 'h1 from 40px to clamp(56px, 8vw, 120px)',
+            },
+          ],
+        } as never,
+        usage: REVIEW_USAGE,
+      }),
+    });
+    assert.deepEqual(outcome.review, { average: 7.7, passed: false });
+    assert.equal(spy.reserves, 1, 'the review and repair took two holds');
+    assert.equal(spy.generates.length, 1);
+    assert.match(spy.generates[0]!.prompt, /clamp\(56px, 8vw, 120px\)/);
+    // A repair bought by the review alone stands unless it made the
+    // counted errors worse.
+    assert.equal(outcome.repaired, true);
+    assert.equal(outcome.restored, undefined);
+    assert.equal(spy.settles.length, 1);
+  });
+
+  it('carries on unreviewed when the review gives no answer', async () => {
+    const { spy, deps: d } = deps({ ok: true, files: DIST } as never);
+    const outcome = await verifyAndRepair(ENV, PARAMS, ACCEPTED, {
+      ...d,
+      render: async () => rendered(),
+      review: async () => ({ usage: REVIEW_USAGE }),
+    });
+    assert.equal(outcome.built, true);
+    assert.equal(outcome.review, undefined);
+    assert.equal(spy.generates.length, 0);
+    assert.equal(spy.settles.length, 1);
+  });
+
+  it('charges the caller nothing for a review that failed', async () => {
+    // A 429 or an unreadable reply is a review the caller never got. As
+    // answered with no usage it would settle at a whole build's worst case.
+    const { spy, deps: d } = deps({ ok: true, files: DIST } as never);
+    const outcome = await verifyAndRepair(ENV, PARAMS, ACCEPTED, {
+      ...d,
+      render: async () => rendered(),
+      review: async () => {
+        throw new Error('429 rate limited');
+      },
+    });
+    assert.equal(outcome.built, true);
+    assert.equal(outcome.review, undefined);
+    assert.equal(spy.generates.length, 0);
+    assert.equal(spy.settles.length, 1);
+    assert.equal(spy.settles[0]!.split?.caller, 0);
+    assert.equal(spy.settles[0]!.split?.account, PARAMS.worstCaseMicroUsd);
+  });
+
+  it('asks for no review a caller could not pay to act on', async () => {
+    const { spy, deps: d } = deps({ ok: true, files: DIST } as never);
+    let reviews = 0;
+    const outcome = await verifyAndRepair(
+      ENV,
+      { ...PARAMS, monthlyAllowance: undefined } as WorkflowParams,
+      ACCEPTED,
+      {
+        ...d,
+        render: async () => rendered(),
+        review: async () => {
+          reviews += 1;
+          return {};
+        },
+      },
+    );
+    assert.equal(reviews, 0);
+    assert.deepEqual(outcome, { built: true });
+    assert.equal(spy.reserves, 0);
+  });
+
+  it('judges the build on its files when the browser cannot be had', async () => {
+    const { spy, deps: d } = deps({ ok: true, files: DIST } as never);
+    const outcome = await verifyAndRepair(ENV, PARAMS, ACCEPTED, {
+      ...d,
+      render: async () => undefined,
+      review: async () => {
+        throw new Error('never asked');
+      },
+    });
+    assert.deepEqual(outcome, { built: true });
+    assert.equal(spy.reserves, 0);
+  });
+});

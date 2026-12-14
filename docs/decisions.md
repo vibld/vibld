@@ -1031,6 +1031,65 @@ files, `catalog-cleanup/`). Hidden entries are listed with their reasons in
   not used: it loads news.google.com/swg/js/v1/publisher.js before any
   consent, which the Cookie Notice says does not happen.
 
+### MotionSites skill, 2026-10-27
+
+Analysis of the MotionSites Web Builder skill
+(https://github.com/Motionsites-AI/claude-skill, commit `faa30d5`) in the
+project files, `competitors/motionsites-skill.md`. Its instructions,
+references and scripts are MIT (Copyright (c) 2026 MotionSites); its example
+prompts and media are (c) MotionSites, usable to build websites with the
+skill and not to be resold or redistributed as a collection. Neither the
+prompts nor the media are used. What is adapted is credited in
+THIRD_PARTY_NOTICES.md.
+
+- **D266. Every build is rendered and reviewed (Chris, 2026-10-27: decision
+  card D266, "QA plus review pass").** After the build check, the built
+  `dist/` is loaded in Cloudflare Browser Rendering at 1440 and 390px,
+  served to the browser from memory (`apps/web/worker/render-check.ts`), and
+  measured: console and page errors, the project's own files that fail to
+  load, images and videos that do not, sideways scrolling on the phone, a
+  page with no visible text, and whether the spec's display face loaded.
+  Each is a finding for the existing repair turn. For a model that reads
+  images (Claude, GPT), the two screenshots, the spec and a 10-axis rubric
+  go to one more call (`packages/ai/src/visual-review.ts`); a page that
+  scores under an average of 8, or under 7 on any axis, or has anything
+  blocking, has the review's three changes (written as values) handed to
+  the same repair. The review and the repair are paid from one hold, and a
+  review that times out or cannot be paid for leaves the build as it was.
+  With the rubric came prompt wording, adopted without a card: the spec
+  names one signature element and at most one heavy technique; media sets
+  the section's background and the copy sits in its empty zone, protected by
+  a text-shadow or a local gradient rather than a 50% wash; the owner's video
+  fades in on `loadeddata` and loops without a visible seam; a call to action
+  is two or three verb-first words repeated in the nav, and the nav holds
+  three to five links. The rubric is also in the `vibld-edit` plugin skill.
+  To fit that wording under the fixed-prompt bound, the separate rule on
+  size-specific letter-spacing and line-height was cut; the hero's tracking
+  (-0.03em) and body line-height (1.5+) rules still carry it.
+- **D267. vibld's motion and surface recipes are filled from the skill's
+  technique library (Chris, 2026-10-27: decision card D267, "Adapt their
+  recipes").** Video, editorial type, scroll and surface recipes vibld has no
+  equivalent for, rewritten for vibld's stack (motion/react, Tailwind v4),
+  with the MIT notice kept.
+- **D268. The Cinematic designs get vibld's own video loops (Chris,
+  2026-10-27: decision card D268, "Make vibld's own loops").** Made in Adobe
+  Firefly from the 24 Cinematic stills (D256, D259), served from vibld.com
+  beside them (D264), with the still as poster and under reduced motion.
+  This narrows D77 for these designs only: backgrounds elsewhere stay
+  code-drawn. MotionSites' own media are not used.
+- **D269. A free "vibld design" skill for outside agents (Chris,
+  2026-10-27: decision card D269, "Free design skill").** A sample of vibld's
+  designs, its craft rules and the review rubric, working in any agent with
+  no vibld account, in the plugin marketplace beside the D207 plugin, with
+  one line at delivery pointing to vibld. No ad copy is written into the
+  person's files.
+- **D270. "Redesign my site" from a URL, next after D266 (Chris,
+  2026-10-27: decision card D270, "Build next").** The person gives the
+  address of their current site; it is captured with Browser Rendering, its
+  copy, colors and structure become the brief (as reference screenshots do,
+  D251), and the new build is shown beside the old with both reviews'
+  scores.
+
 ### Niches and forms on published sites, 2026-10-27
 
 Research in /mnt/project-files/niche-research/ (other-industries.md,

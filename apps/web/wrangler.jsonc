@@ -331,9 +331,10 @@
   ],
 
   // Cloudflare Browser Rendering, for the MCP server's take_screenshot
-  // (D190, worker/screenshot.ts). Nothing to provision; billed by browser
-  // time. Left out under Docker (scripts/docker-config.mjs), where the tool
-  // is then not offered.
+  // (D190, worker/screenshot.ts) and for looking at every build before it
+  // ends (D266, worker/render-check.ts). Nothing to provision; billed by
+  // browser time. Left out under Docker (scripts/docker-config.mjs), where
+  // the tool is then not offered and builds are not rendered.
   "browser": { "binding": "BROWSER" },
 
   // The spend ceiling. Also not provisioned: the object is created on first

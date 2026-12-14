@@ -6,8 +6,15 @@ import {
   BoundedPlanProvider,
   PlanProvider,
   RUN_STEP_TIMEOUT_MS,
+  REVIEW_MAX_TOKENS,
+  VISUAL_REVIEW_OUTPUT,
+  VISUAL_REVIEW_SYSTEM_PROMPT,
   createPlanClient,
   pageCode,
+  providerForRequest,
+  readVisualReview,
+  supportsImageInput,
+  visualReviewPrompt,
 } from '@vibld/ai';
 import type { PlanUsage } from '@vibld/ai';
 import { trackStockDownloads } from '@vibld/ai/stock-photos';
@@ -15,6 +22,9 @@ import type { RunStepTrace } from '@vibld/core';
 
 import { D1GenerationStore } from './generation-store.ts';
 import { buildProject } from './publish-client.ts';
+import { renderBuild } from './render-check.ts';
+import type { RenderBrowser } from './render-check.ts';
+import { launchBrowser } from './screenshot.ts';
 import { reserveBudget } from './reserve.ts';
 import {
   ASSEMBLE_STEP_TIMEOUT_MS,
@@ -515,6 +525,45 @@ export class GenerationWorkflow extends WorkflowEntrypoint<
           generate: (provider, request) =>
             runGeneration(openStore(), provider, request),
           onPhase: (phase) => enter(phase),
+          // The rendered check and the visual review (D266): where this
+          // Worker has a browser, and for the review, a model that reads
+          // images.
+          ...(env.BROWSER
+            ? {
+                render: (dist, skipped) =>
+                  renderBuild(
+                    async () =>
+                      (await launchBrowser(
+                        env.BROWSER!,
+                      )) as unknown as RenderBrowser,
+                    dist,
+                    skipped,
+                  ),
+                ...(supportsImageInput(providerForRequest(env, params.model))
+                  ? {
+                      review: async (shots, spec) => {
+                        const completion = await createPlanClient(
+                          env,
+                          params.model,
+                        ).createPlan({
+                          system: VISUAL_REVIEW_SYSTEM_PROMPT,
+                          prompt: visualReviewPrompt(spec),
+                          images: shots,
+                          model: params.model,
+                          maxTokens: REVIEW_MAX_TOKENS,
+                          effort: 'low',
+                          output: VISUAL_REVIEW_OUTPUT,
+                        });
+                        const review = readVisualReview(completion.plan);
+                        return {
+                          usage: completion.usage,
+                          ...(review ? { review } : {}),
+                        };
+                      },
+                    }
+                  : {}),
+              }
+            : {}),
           // A provider of its own, with its own usage capture: the run's
           // was settled above. A repair is a follow-up, so it is a patch in
           // bounded steps like any other, made in this step rather than as

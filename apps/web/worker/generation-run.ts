@@ -17,8 +17,15 @@ import {
   ProviderError,
   RUN_STEP_TIMEOUT_MS,
   applyBoundedPatch,
+  DESIGN_MD_PATH,
+  addUsage,
   checkDesign,
   findModel,
+  readDesignSpec,
+  renderFindings,
+  reviewAverage,
+  reviewFindings,
+  reviewPasses,
   keepingRecordOf,
   repairPromptFor,
   runBoundedBuild,
@@ -35,8 +42,14 @@ import type {
   DerivedPalette,
   MediaManifestEntry,
   PlanClient,
+  PlanImage,
   PlanUsage,
+  VisualReview,
 } from '@vibld/ai';
+import type { DesignSpec } from '@vibld/ai/design-spec';
+import type { RenderedBuild } from './render-check.ts';
+import { RENDER_CLOSE_TIMEOUT_MS, RENDER_DEADLINE_MS } from './render-check.ts';
+import type { BrowserBinding } from './screenshot.ts';
 import type { StylePresetId } from '@vibld/ai/style-presets';
 import type { StockPhoto } from '@vibld/ai/stock-photos';
 import type { StyleDna } from '@vibld/ai/style-dna';
@@ -538,8 +551,28 @@ export function canPayForRepair(
  * RUN_ABANDONED_AFTER_MS bounds the hold, not the step (internal issue 194).
  */
 export const REPAIR_BUILD_ALLOWANCE_MS = 30 * 60_000;
+
+/**
+ * The visual review's own bound (D266). It shares the repair's hold, so the
+ * two calls together have to stay inside RUN_ABANDONED_AFTER_MS: the hold
+ * is touched once the review answers, which restarts that window for the
+ * repair's call, and this keeps the review itself far inside it.
+ */
+export const REVIEW_CALL_TIMEOUT_MS = 3 * 60_000;
+
+/**
+ * What D266 adds to the step's waits, added up: the review call, the touch
+ * that follows it, and two renders (the first build's and the repair's),
+ * each with its bounded close. Left out, a slow first build, the review, a
+ * slow repair and a slow rebuild could time the step out after the project
+ * was accepted, promoted and billed.
+ */
+export const REVIEW_ALLOWANCE_MS =
+  REVIEW_CALL_TIMEOUT_MS +
+  LEDGER_CALL_TIMEOUT_MS +
+  2 * (RENDER_DEADLINE_MS + RENDER_CLOSE_TIMEOUT_MS);
 export const REPAIR_STEP_TIMEOUT_MS =
-  RUN_STEP_TIMEOUT_MS + REPAIR_BUILD_ALLOWANCE_MS;
+  RUN_STEP_TIMEOUT_MS + REPAIR_BUILD_ALLOWANCE_MS + REVIEW_ALLOWANCE_MS;
 
 /**
  * What the `assemble` step is given: applying the patch, validation, the
@@ -619,6 +652,12 @@ export interface GenerationWorkflowEnv {
    * it was offered the project uses (D176, `trackStockDownloads`).
    */
   UNSPLASH_ACCESS_KEY?: string;
+  /**
+   * Cloudflare Browser Rendering, for the rendered check and the visual
+   * review a build ends with (D266). Absent, as in a self-hosted copy, and
+   * a build is judged on its files alone.
+   */
+  BROWSER?: BrowserBinding;
   VIBLD_FREE_MONTHLY_MICRO_USD?: string;
   VIBLD_FREE_TRIAL_MICRO_USD?: string;
   /** Read by `reserveBudget` when the repair holds its own reservation. */
@@ -762,6 +801,20 @@ export interface RepairOutcome {
   designWarnings?: number;
   /** The errors left after a repair, counted the same way. */
   designErrorsAfter?: number;
+  /**
+   * What the rendered check found (D266): the built page loaded at a
+   * desktop and a phone width, errors a visitor would see. Absent when it
+   * found nothing or could not run. Like design errors, they buy a repair.
+   */
+  renderErrors?: number;
+  /** The same, of the repaired page, where it could be rendered again. */
+  renderErrorsAfter?: number;
+  /**
+   * The visual review's verdict (D266), when one was given: the average of
+   * its ten scores and whether the page cleared the bar. A page that did
+   * not has the review's changes handed to the repair turn.
+   */
+  review?: { average: number; passed: boolean };
   /** The repair's own reservation, settled by this step and not the run's. */
   repairCostMicroUsd?: number;
   /**
@@ -1568,6 +1621,24 @@ export async function verifyAndRepair(
      * and never a reason to fail: it is what the lifecycle bar shows.
      */
     onPhase?: (phase: 'validating' | 'repairing') => Promise<void> | void;
+    /**
+     * The rendered check (D266): the built site loaded in a browser and
+     * measured. Absent where this deployment has no browser to ask, and
+     * then a build is judged on its files alone, as before.
+     */
+    render?: (
+      dist: ProjectFile[],
+      skipped: string[],
+    ) => Promise<RenderedBuild | undefined>;
+    /**
+     * The visual review (D266): one call to the run's own model with the
+     * rendered screenshots. Absent where that model cannot read images.
+     * Paid, so it is asked inside the repair's own reservation.
+     */
+    review?: (
+      shots: readonly PlanImage[],
+      spec: DesignSpec | undefined,
+    ) => Promise<{ review?: VisualReview; usage?: PlanUsage }>;
   },
 ): Promise<RepairOutcome> {
   // Nothing to build. A refused or failed run has no files, and a build
@@ -1608,7 +1679,9 @@ export async function verifyAndRepair(
     files: ProjectFile[],
     within = BUILD_CALL_TIMEOUT_MS,
   ): Promise<
-    | { ok: true }
+    // The built site rides along where the service returned it, for the
+    // rendered check (D266).
+    | { ok: true; files?: ProjectFile[]; skipped?: string[] }
     | { ok: false; error: string; reason?: BuildFailureReason }
     | undefined
   > =>
@@ -1659,11 +1732,32 @@ export async function verifyAndRepair(
       : {}),
     ...(params.stockPhotos?.length ? { stockPhotos: params.stockPhotos } : {}),
   });
+  // The page itself (D266), where it built and a browser can be asked:
+  // free of any model, so it runs for every build that has a site to load.
+  // A browser that could not be had says nothing about the project.
+  const spec = specOf(result.accepted.files);
+  const rendered =
+    reached?.ok && reached.files?.length && deps.render
+      ? await deps
+          .render(reached.files, reached.skipped ?? [])
+          .catch((error: unknown) => {
+            console.error('the rendered check failed', error);
+            return undefined;
+          })
+      : undefined;
+  const renderErrors = rendered ? renderFindings(rendered.report, spec) : [];
+  // Asked only of a page that built and was rendered, by a model that
+  // reads images, for a caller who can pay for a repair: a review whose
+  // changes nobody could pay to apply is money spent on a list.
+  const wantReview = Boolean(
+    rendered && deps.review && canPayForRepair(params),
+  );
   const designCounts = {
     ...(design.errors.length > 0 ? { designErrors: design.errors.length } : {}),
     ...(design.warnings.length > 0
       ? { designWarnings: design.warnings.length }
       : {}),
+    ...(renderErrors.length > 0 ? { renderErrors: renderErrors.length } : {}),
   };
 
   // Unreachable, not failed. Nothing is known about the build, so nothing
@@ -1685,8 +1779,16 @@ export async function verifyAndRepair(
 
   if (first.ok) {
     // Only errors buy a repair: they are what the checker is sure of, and a
-    // repair rewrites the whole project at the price of the build.
-    if (design.errors.length === 0) return { built: true, ...designCounts };
+    // repair rewrites the whole project at the price of the build. A page
+    // the browser found fault with has errors too (D266), and one that is
+    // to be reviewed may yet.
+    if (
+      design.errors.length === 0 &&
+      renderErrors.length === 0 &&
+      !wantReview
+    ) {
+      return { built: true, ...designCounts };
+    }
     if (!canPayForRepair(params)) {
       return { built: true, ...designCounts, skipped: 'no-budget' };
     }
@@ -1714,13 +1816,11 @@ export async function verifyAndRepair(
     : judgedTheProject(first)
       ? { built: false }
       : {};
-  const repairPrompt = repairPromptFor(
-    designOnly ? undefined : first.error,
-    design,
-    first.ok,
-  );
-
   const now = deps.now ?? Date.now;
+  // A clean build that only the review wanted the hold for. Not getting
+  // the hold skips nothing the build needed, so it is recorded as built.
+  const reviewOnly =
+    first.ok && design.errors.length === 0 && renderErrors.length === 0;
   // Asked for in a `try` for the same reason the build is (internal PR 196 review).
   // `reserve` rejects, rather than denying, when the budget Durable Object
   // is unreachable, and that rejection would escape a step with no retries
@@ -1761,14 +1861,119 @@ export async function verifyAndRepair(
     // cheaper side of the trade: the alternative is waiting on a ledger
     // that is not answering until the step dies, which loses the caller
     // the project as well as the money.
-    return { ...builtField, ...designCounts, skipped: 'unavailable' };
+    return reviewOnly
+      ? { built: true, ...designCounts }
+      : { ...builtField, ...designCounts, skipped: 'unavailable' };
   }
   // Out of budget is not a failure of this step. The reader keeps the
   // project the first attempt produced, which is what they would have had
   // before any of this existed.
   if (!held.ok) {
-    return { ...builtField, ...designCounts, skipped: 'no-budget' };
+    return reviewOnly
+      ? { built: true, ...designCounts }
+      : { ...builtField, ...designCounts, skipped: 'no-budget' };
   }
+
+  // The visual review (D266), inside the hold it is paid from. Bounded on
+  // its own for the reason the repair's call is: the hold's life is these
+  // calls, and one the reclaim reaches is charged at its worst case. A
+  // review that failed or gave no usable answer is a page nobody reviewed,
+  // and the run goes on as if none had been asked for.
+  const reviewStartedAt = now();
+  let review: VisualReview | undefined;
+  let reviewUsage: PlanUsage | undefined;
+  let reviewAbandoned = false;
+  if (wantReview && rendered) {
+    try {
+      const answered = await withinDeadline(
+        deps.review!(rendered.shots, spec),
+        REVIEW_CALL_TIMEOUT_MS,
+      );
+      review = answered.review;
+      reviewUsage = answered.usage;
+    } catch (error) {
+      // A review that failed for any reason (a timeout, a 429, a refused
+      // image, an unreadable reply) is settled as abandoned: the caller is
+      // charged nothing for a review they never got, and the account still
+      // carries the worst case. Settled as answered with no usage, it would
+      // charge the caller a whole build's worst case for one review call.
+      reviewAbandoned = true;
+      if (!(error instanceof Error && error.message === OUT_OF_TIME)) {
+        console.error('the visual review failed', error);
+      }
+    }
+  }
+  if (wantReview) {
+    await touchReservation(env.USER_BUDGET, {
+      userId: params.userId,
+      reservationId: held.layers.user.id,
+      reservationKey: held.layers.userReservationKey,
+      accountReservationId: held.layers.account.id,
+    });
+  }
+  const reviewErrors = review ? reviewFindings(review) : [];
+  const reviewed = review
+    ? {
+        review: {
+          average: Math.round(reviewAverage(review) * 10) / 10,
+          passed: reviewPasses(review),
+        },
+      }
+    : {};
+
+  // Nothing left to repair: the page built, the checks and the browser
+  // found nothing, and the review (if it answered) passed it. Only the
+  // review was spent, and the hold is settled for that.
+  if (
+    first.ok &&
+    design.errors.length === 0 &&
+    renderErrors.length === 0 &&
+    reviewErrors.length === 0
+  ) {
+    const settlement = await settleRepairHold(
+      deps,
+      env,
+      params,
+      held,
+      reviewUsage,
+      wantReview,
+      reviewAbandoned,
+    );
+    const settledReview = settlement?.settled !== false;
+    const reviewCost =
+      settlement?.cost ??
+      (settledReview ? undefined : params.worstCaseMicroUsd);
+    return {
+      built: true,
+      ...designCounts,
+      ...reviewed,
+      ...(reviewCost === undefined ? {} : { repairCostMicroUsd: reviewCost }),
+      ...(settledReview ? {} : { settled: false }),
+      ...(reviewUsage
+        ? {
+            trace: traceOf(
+              { ...params, runId: `${params.runId}:review` },
+              result,
+              reviewUsage,
+              {
+                costMicroUsd: reviewCost ?? 0,
+                elapsedMs: now() - reviewStartedAt,
+                endedAt: new Date(now()).toISOString(),
+              },
+            ),
+          }
+        : {}),
+    };
+  }
+
+  const repairPrompt = repairPromptFor(
+    designOnly ? undefined : first.error,
+    {
+      ...design,
+      errors: [...renderErrors, ...reviewErrors, ...design.errors],
+    },
+    first.ok,
+  );
   await say('repairing');
 
   const startedAt = now();
@@ -1890,8 +2095,9 @@ export async function verifyAndRepair(
       env,
       params,
       held,
-      usage,
-      outcome?.providerRan ?? true,
+      // The review was paid from this hold too (D266).
+      addUsage(reviewUsage, usage),
+      (outcome?.providerRan ?? true) || reviewUsage !== undefined,
       abandoned,
     );
   }
@@ -1904,6 +2110,7 @@ export async function verifyAndRepair(
   const repairCostMicroUsd =
     settlement?.cost ?? (settled ? undefined : params.worstCaseMicroUsd);
   const money = {
+    ...reviewed,
     ...(repairCostMicroUsd === undefined ? {} : { repairCostMicroUsd }),
     ...(settled ? {} : { settled: false }),
     ...(outcome
@@ -1911,7 +2118,7 @@ export async function verifyAndRepair(
           trace: traceOf(
             { ...params, runId: `${params.runId}:repair` },
             outcome.result,
-            usage,
+            addUsage(reviewUsage, usage),
             {
               costMicroUsd: repairCostMicroUsd ?? 0,
               elapsedMs: now() - startedAt,
@@ -1994,7 +2201,31 @@ export async function verifyAndRepair(
   const brokeTheBuild = Boolean(
     second && judgedTheProject(second) && !second.ok,
   );
-  const noBetterDesign = after.errors.length >= design.errors.length;
+  // The page again (D266), where the first one was rendered and the repair
+  // built: a repair bought by what the browser saw is judged by the same
+  // browser. Not rendered, its count stands as it was.
+  const renderedAfter =
+    rendered && second?.ok && second.files?.length && deps.render
+      ? await deps
+          .render(second.files, second.skipped ?? [])
+          .catch(() => undefined)
+      : undefined;
+  const renderErrorsAfter = renderedAfter
+    ? renderFindings(renderedAfter.report, spec).length
+    : renderErrors.length;
+  const errorsBefore = design.errors.length + renderErrors.length;
+  const errorsAfter = after.errors.length + renderErrorsAfter;
+  // A repair the review bought cannot be scored by a counter, so it stands
+  // unless it made the counted errors worse; one bought by counted errors
+  // has to reduce them.
+  const noBetterDesign =
+    reviewErrors.length > 0
+      ? errorsAfter > errorsBefore
+      : errorsAfter >= errorsBefore;
+  const afterCounts = {
+    designErrorsAfter: after.errors.length,
+    ...(rendered ? { renderErrorsAfter } : {}),
+  };
   // What the store holds when a restore was refused because something else
   // was accepted in the meantime: that, not the repair, is what the reader
   // must be handed, or their next edit starts from a revision that is gone.
@@ -2026,7 +2257,7 @@ export async function verifyAndRepair(
       return {
         ...builtField,
         ...designCounts,
-        designErrorsAfter: after.errors.length,
+        ...afterCounts,
         ...money,
         repaired: false,
         restored: true,
@@ -2054,7 +2285,7 @@ export async function verifyAndRepair(
   return {
     ...builtField,
     ...designCounts,
-    designErrorsAfter: after.errors.length,
+    ...afterCounts,
     ...money,
     // Undefined rather than false whenever the second build did not judge
     // the project: one that could not run at all, and one that came back a
@@ -2079,6 +2310,12 @@ export async function verifyAndRepair(
       ? { ...outcome.result, accepted: heldInstead }
       : outcome.result,
   };
+}
+
+/** The spec a project was built to, read from its DESIGN.md. */
+function specOf(files: readonly ProjectFile[]): DesignSpec | undefined {
+  const record = files.find((file) => file.path === DESIGN_MD_PATH);
+  return record ? readDesignSpec(record.content) : undefined;
 }
 
 /**

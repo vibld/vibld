@@ -350,3 +350,50 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## Motionsites-AI/claude-skill (MotionSites Web Builder)
+
+- Project: https://github.com/Motionsites-AI/claude-skill
+- License file: https://raw.githubusercontent.com/Motionsites-AI/claude-skill/faa30d5/LICENSE
+- Retrieved: 2026-10-27 (commit `faa30d5`)
+
+The file's section 1 covers the skill's instructions, references and
+scripts; section 2 covers its example prompts and media, none of which is
+used here. Section 1 is reproduced below word for word. The file's title
+line, "MotionSites Web Builder" and "Claude skill" joined by a dash, is not
+copied, because this repository's style check refuses that character.
+
+Files in this repository that credit it:
+
+- `packages/ai/src/visual-review.ts` (the review rubric and its bar,
+  adapted from `references/review.md`; the rendered checks follow
+  `scripts/shoot.py`)
+- `packages/ai/src/plan-schema.ts` and `packages/ai/src/plan-provider.ts`
+  (the signature, media and call-to-action rules, adapted from
+  `references/craft.md` and `references/spec-template.md`)
+- `plugins/vibld/skills/vibld-edit/SKILL.md` (the review rubric)
+
+```text
+1. Skill instructions, references and scripts (everything except the folders
+   "examples" and "media") are released under the MIT License:
+
+   Copyright (c) 2026 MotionSites
+
+   Permission is hereby granted, free of charge, to any person obtaining a copy
+   of this software and associated documentation files (the "Software"), to deal
+   in the Software without restriction, including without limitation the rights
+   to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+   copies of the Software, and to permit persons to whom the Software is
+   furnished to do so, subject to the following conditions:
+
+   The above copyright notice and this permission notice shall be included in all
+   copies or substantial portions of the Software.
+
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+   FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+   AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+   LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+   OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+   SOFTWARE.
+```
