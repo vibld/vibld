@@ -395,6 +395,8 @@ export interface StoredSubmission {
   data: SubmissionData;
   /** A paid order vibld refunded when it was canceled (D317). */
   refunded?: boolean;
+  /** A refund Stripe accepted for this order and then failed (D317). */
+  refundFailed?: boolean;
 }
 
 /**

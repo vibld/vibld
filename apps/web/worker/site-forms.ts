@@ -65,13 +65,27 @@ export interface SiteFormsDeps {
    * given the account and the order's Checkout Session. `key` makes a retry
    * the same refund. Rejects when Stripe did not refund it. Absent where
    * this deployment has no Stripe, and then a paid order cannot be canceled.
+   * Answers the refund Stripe made, if it made one here, and whether it is
+   * still `pending` (a refund Stripe accepted but has not sent, which can
+   * still fail: `checkPendingRefunds` asks again).
    */
   refundOrder?: (
     accountId: string,
     sessionId: string,
     key: string,
-  ) => Promise<void>;
+  ) => Promise<RefundOutcome | void>;
 }
+
+/** The refund `refundOrder` made (D317). */
+export interface RefundOutcome {
+  /** Stripe's refund id; null when the charge was already refunded. */
+  id: string | null;
+  /** Accepted by Stripe but not sent yet, so it can still fail. */
+  pending: boolean;
+}
+
+/** Where a pending refund stands now, by Stripe's word. */
+export type RefundState = 'succeeded' | 'pending' | 'failed';
 
 export const DEFAULT_FORMS_FROM = 'vibld <forms@notifications.vibld.com>';
 const DEFAULT_APP_ORIGIN = 'https://app.vibld.com';
@@ -111,6 +125,7 @@ interface SubmissionRow {
   status: string | null;
   created_at: string;
   refunded_at?: string | null;
+  refund_failed_at?: string | null;
 }
 
 function viewOf(row: SubmissionRow): StoredSubmission {
@@ -122,6 +137,7 @@ function viewOf(row: SubmissionRow): StoredSubmission {
     status: isSubmissionStatus(row.status) ? row.status : 'new',
     data: parseSubmissionData(row.data),
     ...(row.refunded_at ? { refunded: true } : {}),
+    ...(row.refund_failed_at && !row.refunded_at ? { refundFailed: true } : {}),
   };
 }
 
@@ -215,7 +231,8 @@ export async function handleSiteForms(
     }
     const result = await db
       .prepare(
-        `SELECT id, form, data, slot, status, created_at, refunded_at
+        `SELECT id, form, data, slot, status, created_at, refunded_at,
+                refund_failed_at
            FROM form_submissions
           WHERE project_id = ?1 AND (?2 IS NULL OR form = ?2)
             AND status <> '${UNPAID_STATUS}'
@@ -279,14 +296,22 @@ export async function handleSiteForms(
             409,
           );
         }
-        // Repairs a status a racing edit wrote after the refund.
-        await db
+        // Repairs a status a racing edit wrote after the refund, unless the
+        // refund check found meanwhile that the refund failed.
+        const repaired = await db
           .prepare(
             `UPDATE form_submissions SET status = 'canceled'
-              WHERE project_id = ?1 AND id = ?2 AND status <> '${UNPAID_STATUS}'`,
+              WHERE project_id = ?1 AND id = ?2 AND status <> '${UNPAID_STATUS}'
+                AND refunded_at IS NOT NULL`,
           )
           .bind(projectId, asked.id)
           .run();
+        if (!repaired.meta.changes) {
+          return json(
+            { error: 'This order changed meanwhile. Reload and try again.' },
+            409,
+          );
+        }
         return json({ id: asked.id, status: 'canceled', refunded: true });
       }
       // Canceling a paid order refunds it (D317), before the status moves:
@@ -297,6 +322,7 @@ export async function handleSiteForms(
         isOrderForm(row.form) &&
         row.checkout_account !== null &&
         row.checkout_session !== null;
+      let outcome: RefundOutcome | void = undefined;
       if (refund) {
         if (!deps.refundOrder) {
           return json(
@@ -311,7 +337,7 @@ export async function handleSiteForms(
           // Stripe replays a key's first result, failures included, so
           // each failed attempt moves to a new key. A second refund of a
           // refunded charge is refused by Stripe, so this cannot pay twice.
-          await deps.refundOrder(
+          outcome = await deps.refundOrder(
             row.checkout_account!,
             row.checkout_session!,
             `order-refund:${projectId}:${asked.id}:${row.refund_attempts ?? 0}`,
@@ -347,9 +373,15 @@ export async function handleSiteForms(
         .prepare(
           `UPDATE form_submissions
               SET status = ?3,
-                  refunded_at = CASE WHEN ?4 = 1 THEN ?5 ELSE refunded_at END
+                  refunded_at = CASE WHEN ?4 = 1 THEN ?5 ELSE refunded_at END,
+                  refund_id = CASE WHEN ?4 = 1 THEN ?6 ELSE refund_id END,
+                  refund_pending = CASE WHEN ?4 = 1 THEN ?7
+                                        ELSE refund_pending END,
+                  refund_failed_at = CASE WHEN ?4 = 1 THEN NULL
+                                          ELSE refund_failed_at END
             WHERE project_id = ?1 AND id = ?2 AND status <> '${UNPAID_STATUS}'
-              AND (refunded_at IS NULL OR ?3 = 'canceled')`,
+              AND (refunded_at IS NULL OR ?3 = 'canceled')
+              AND (?4 = 0 OR refund_attempts = ?8)`,
         )
         .bind(
           projectId,
@@ -357,10 +389,28 @@ export async function handleSiteForms(
           asked.status,
           refund ? 1 : 0,
           new Date().toISOString(),
+          outcome?.id ?? null,
+          outcome?.pending && outcome.id ? 1 : 0,
+          // The attempt this refund was made under: a slower request from
+          // an earlier attempt must not overwrite a newer refund's result.
+          row.refund_attempts ?? 0,
         )
         .run();
       if (!changed.meta.changes) {
         if (refund) {
+          const still = await db
+            .prepare(
+              `SELECT 1 AS here FROM form_submissions
+                WHERE project_id = ?1 AND id = ?2`,
+            )
+            .bind(projectId, asked.id)
+            .first<{ here: number }>();
+          if (still) {
+            return json(
+              { error: 'This order changed meanwhile. Reload and try again.' },
+              409,
+            );
+          }
           // Refunded, then removed by the owner meanwhile. The refund
           // stands; there is nothing left to mark.
           console.error('forms: refunded order vanished', projectId, asked.id);
@@ -432,7 +482,8 @@ export async function handleSiteForms(
     .all<{ form: string; count: number; last_at: string }>();
   const page = await db
     .prepare(
-      `SELECT id, form, data, slot, status, created_at, refunded_at
+      `SELECT id, form, data, slot, status, created_at, refunded_at,
+                refund_failed_at
            FROM form_submissions
         WHERE project_id = ?1 AND (?2 IS NULL OR form = ?2)
           AND status <> '${UNPAID_STATUS}'
@@ -673,6 +724,89 @@ export async function sendFormEmails(
       console.error('forms: email failed', projectId, error);
       await later().catch(() => {});
       result.failed += 1;
+    }
+  }
+  return result;
+}
+
+/** How many pending refunds one sweep asks Stripe about. */
+const REFUND_CHECK_ROWS = 20;
+
+export interface RefundCheckResult {
+  succeeded: number;
+  failed: number;
+}
+
+/**
+ * The quarter-hourly check of refunds Stripe accepted but had not sent
+ * (D317). One that went through is done; one that failed undoes the
+ * refund's mark: the order goes back to new, so the owner sees the visitor
+ * was not refunded and can cancel it again (a new attempt, under a new
+ * key), and the inbox says the refund failed. A row Stripe will not answer
+ * for is left for the next sweep.
+ */
+export async function checkPendingRefunds(
+  env: { DB?: D1Database },
+  check: (accountId: string, refundId: string) => Promise<RefundState>,
+  now: Date = new Date(),
+): Promise<RefundCheckResult> {
+  const result: RefundCheckResult = { succeeded: 0, failed: 0 };
+  if (!env.DB) return result;
+  const db = env.DB;
+  const rows = await db
+    .prepare(
+      `SELECT id, checkout_account, refund_id FROM form_submissions
+        WHERE refund_pending = 1 AND refunded_at IS NOT NULL
+          AND refund_id IS NOT NULL AND checkout_account IS NOT NULL
+        ORDER BY refund_checked_at IS NOT NULL, refund_checked_at, refunded_at
+        LIMIT ?1`,
+    )
+    .bind(REFUND_CHECK_ROWS)
+    .all<{ id: string; checkout_account: string; refund_id: string }>();
+  for (const row of rows.results ?? []) {
+    // Asked now, whatever Stripe answers, so the next sweep starts with the
+    // rows asked about least recently.
+    await db
+      .prepare(
+        `UPDATE form_submissions SET refund_checked_at = ?3
+          WHERE id = ?1 AND refund_id = ?2`,
+      )
+      .bind(row.id, row.refund_id, now.toISOString())
+      .run();
+    let state: RefundState;
+    try {
+      state = await check(row.checkout_account, row.refund_id);
+    } catch (error) {
+      console.error('forms: pending refund could not be read', row.id, error);
+      continue;
+    }
+    if (state === 'succeeded') {
+      const settled = await db
+        .prepare(
+          `UPDATE form_submissions SET refund_pending = 0
+            WHERE id = ?1 AND refund_id = ?2 AND refund_pending = 1`,
+        )
+        .bind(row.id, row.refund_id)
+        .run();
+      if (settled.meta.changes) result.succeeded += 1;
+    } else if (state === 'failed') {
+      const undone = await db
+        .prepare(
+          `UPDATE form_submissions
+              SET refunded_at = NULL, refund_pending = 0, status = 'new',
+                  refund_failed_at = ?3,
+                  refund_attempts = refund_attempts + 1
+            WHERE id = ?1 AND refund_id = ?2 AND refund_pending = 1`,
+        )
+        .bind(row.id, row.refund_id, now.toISOString())
+        .run();
+      if (undone.meta.changes) {
+        console.error(
+          'forms: order refund failed after Stripe accepted it',
+          row.id,
+        );
+        result.failed += 1;
+      }
     }
   }
   return result;

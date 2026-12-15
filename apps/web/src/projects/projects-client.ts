@@ -969,6 +969,8 @@ export interface FormSubmissionView {
   data: Record<string, string | string[]>;
   /** A paid order refunded when it was canceled (D317). */
   refunded?: boolean;
+  /** A refund Stripe accepted and then failed; the visitor was charged. */
+  refundFailed?: boolean;
 }
 
 /** A form, by how many responses it has and when the latest came. */
@@ -1034,6 +1036,7 @@ export async function fetchFormsInbox(
         ...row,
         status: isSubmissionStatus(row.status) ? row.status : 'new',
         refunded: row.refunded === true,
+        refundFailed: row.refundFailed === true,
       })),
       next: typeof body.next === 'string' ? body.next : null,
     },

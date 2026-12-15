@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import {
+  checkPendingRefunds,
   exportFileName,
   formEmailText,
   handleSiteForms,
@@ -516,6 +517,211 @@ describe('the forms inbox (D281)', () => {
       );
       assert.equal(response.status, 404);
       assert.equal(refunds, 0);
+    });
+
+    describe('a refund Stripe accepted but had not sent', () => {
+      const pendingRefund = async () => {
+        const keys: string[] = [];
+        const w = await world({}, async (_a, _s, key) => {
+          keys.push(key);
+          return { id: `re_${keys.length}`, pending: keys.length === 1 };
+        });
+        await paidOrder(w.db);
+        const canceled = await w.call(
+          'alice',
+          'PATCH',
+          '/api/projects/p1/forms',
+          cancel,
+        );
+        assert.equal(canceled.status, 200);
+        return { ...w, keys };
+      };
+      const order = (db: SqliteD1Database) =>
+        db
+          .prepare(
+            `SELECT status, refunded_at, refund_id, refund_pending,
+                    refund_failed_at, refund_attempts
+               FROM form_submissions WHERE id = 'o1'`,
+          )
+          .first<{
+            status: string;
+            refunded_at: string | null;
+            refund_id: string | null;
+            refund_pending: number;
+            refund_failed_at: string | null;
+            refund_attempts: number;
+          }>();
+
+      it('is kept to be asked about again', async () => {
+        const { db } = await pendingRefund();
+        const row = await order(db);
+        assert.equal(row?.refund_id, 're_1');
+        assert.equal(row?.refund_pending, 1);
+        assert.ok(row?.refunded_at);
+      });
+
+      it('is settled once Stripe sends it', async () => {
+        const { db } = await pendingRefund();
+        const asked: string[][] = [];
+        const result = await checkPendingRefunds(
+          { DB: db },
+          async (account, refund) => {
+            asked.push([account, refund]);
+            return 'succeeded';
+          },
+        );
+        assert.deepEqual(result, { succeeded: 1, failed: 0 });
+        assert.deepEqual(asked, [['acct_1', 're_1']]);
+        const row = await order(db);
+        assert.equal(row?.refund_pending, 0);
+        assert.equal(row?.status, 'canceled');
+        assert.ok(row?.refunded_at);
+        // Settled rows are not asked about again.
+        await checkPendingRefunds({ DB: db }, async () => {
+          throw new Error('asked again');
+        });
+      });
+
+      it('waits while Stripe still says pending, or cannot be read', async () => {
+        const { db } = await pendingRefund();
+        for (const check of [
+          async () => 'pending' as const,
+          async () => {
+            throw new Error('api_error');
+          },
+        ]) {
+          assert.deepEqual(await checkPendingRefunds({ DB: db }, check), {
+            succeeded: 0,
+            failed: 0,
+          });
+          const row = await order(db);
+          assert.equal(row?.refund_pending, 1);
+          assert.equal(row?.status, 'canceled');
+        }
+      });
+
+      it('asks about the refunds asked about least recently first', async () => {
+        const { db } = await pendingRefund();
+        await db
+          .prepare(
+            `INSERT INTO form_submissions
+               (id, project_id, form, data, created_at, status,
+                checkout_account, checkout_session, refunded_at, refund_id,
+                refund_pending, refund_checked_at)
+             VALUES ('o0', 'p1', 'order', '{}', '2026-10-27T09:00:00.000Z',
+                     'canceled', 'acct_1', 'cs_0', '2026-10-27T09:30:00.000Z',
+                     're_0', 1, '2026-10-27T11:00:00.000Z')`,
+          )
+          .run();
+        const asked: string[] = [];
+        await checkPendingRefunds(
+          { DB: db },
+          async (_account, refund) => {
+            asked.push(refund);
+            throw new Error('api_error');
+          },
+          NOW,
+        );
+        // re_1 was never asked about, so it goes before the older re_0.
+        assert.deepEqual(asked, ['re_1', 're_0']);
+        const checked = await db
+          .prepare(
+            `SELECT refund_checked_at FROM form_submissions WHERE id = 'o1'`,
+          )
+          .first<{ refund_checked_at: string }>();
+        assert.equal(checked?.refund_checked_at, NOW.toISOString());
+      });
+
+      it('refunds afresh when canceled after the check undid a refund', async () => {
+        const { db, call } = await pendingRefund();
+        await checkPendingRefunds({ DB: db }, async () => 'failed', NOW);
+        const response = await call(
+          'alice',
+          'PATCH',
+          '/api/projects/p1/forms',
+          cancel,
+        );
+        // With refunded_at cleared this is a fresh cancel, which refunds.
+        assert.equal(response.status, 200);
+        const row = await order(db);
+        assert.equal(row?.refund_id, 're_2');
+        assert.ok(row?.refunded_at);
+      });
+
+      it('keeps a newer refund when a slower earlier attempt answers late', async () => {
+        // While this request waits on Stripe, another attempt finishes and
+        // records its own refund; this one's answer must not replace it.
+        let db!: SqliteD1Database;
+        const w = await world({}, async () => {
+          await db
+            .prepare(
+              `UPDATE form_submissions
+                  SET refund_attempts = refund_attempts + 1,
+                      refund_id = 're_new'
+                WHERE id = 'o1'`,
+            )
+            .run();
+          return { id: 're_old', pending: true };
+        });
+        db = w.db;
+        await paidOrder(db);
+        const response = await w.call(
+          'alice',
+          'PATCH',
+          '/api/projects/p1/forms',
+          cancel,
+        );
+        assert.equal(response.status, 409);
+        const row = await order(db);
+        assert.equal(row?.refund_id, 're_new');
+      });
+
+      it('undoes the refund mark when it fails, and can be canceled again', async () => {
+        const { db, call, keys } = await pendingRefund();
+        const result = await checkPendingRefunds(
+          { DB: db },
+          async () => 'failed',
+          NOW,
+        );
+        assert.deepEqual(result, { succeeded: 0, failed: 1 });
+        const row = await order(db);
+        assert.deepEqual(
+          { ...row },
+          {
+            status: 'new',
+            refunded_at: null,
+            refund_id: 're_1',
+            refund_pending: 0,
+            refund_failed_at: NOW.toISOString(),
+            refund_attempts: 1,
+          },
+        );
+        const listed = (await (
+          await call('alice', 'GET', '/api/projects/p1/forms')
+        ).json()) as {
+          submissions: { refunded?: boolean; refundFailed?: boolean }[];
+        };
+        assert.equal(listed.submissions[0]!.refunded, undefined);
+        assert.equal(listed.submissions[0]!.refundFailed, true);
+
+        // Canceling again is a new attempt, under a new key.
+        const again = await call(
+          'alice',
+          'PATCH',
+          '/api/projects/p1/forms',
+          cancel,
+        );
+        assert.equal(again.status, 200);
+        assert.deepEqual(keys, [
+          'order-refund:p1:o1:0',
+          'order-refund:p1:o1:1',
+        ]);
+        const after = await order(db);
+        assert.equal(after?.refund_id, 're_2');
+        assert.equal(after?.refund_pending, 0);
+        assert.equal(after?.refund_failed_at, null);
+        assert.equal(after?.status, 'canceled');
+      });
     });
   });
 

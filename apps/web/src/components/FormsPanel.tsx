@@ -192,6 +192,9 @@ export function FormsPanel({ projectId }: { projectId: string | null }) {
                       ...row,
                       status: result.value.status,
                       refunded: row.refunded || result.value.refunded,
+                      refundFailed: result.value.refunded
+                        ? false
+                        : row.refundFailed,
                     }
                   : row,
               )
@@ -393,6 +396,13 @@ export function FormsPanel({ projectId }: { projectId: string | null }) {
                       </select>
                       {submission.refunded ? ' Refunded' : null}
                     </label>
+                  ) : null}
+                  {submission.refundFailed && !submission.refunded ? (
+                    <p className="forms-inbox__note" role="note">
+                      The refund for this order failed after Stripe accepted it,
+                      so the visitor is still charged. Check your Stripe
+                      dashboard, then cancel the order again to retry.
+                    </p>
                   ) : null}
                   {refunding === submission.id ? (
                     <div className="forms-inbox__confirm" role="group">

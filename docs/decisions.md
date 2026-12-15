@@ -1317,7 +1317,13 @@ files, `qc-2026-12-14/qc-report.md`.
   request builds no cart, and so no Pay button that can only refuse.
 - **D317. Canceling a paid pickup order refunds it (Chris, 2026-12-14:
   decision card D317, "Refund automatically").** Built in its own pull
-  request.
+  request. A refund Stripe answers `pending` (a low balance on the owner's
+  account can hold it) can still fail, so its id is kept and a
+  quarter-hourly sweep asks Stripe again; one that failed puts the order
+  back to new, says in the Forms inbox that the visitor is still charged,
+  and canceling again is a fresh attempt. Polled rather than sent by a
+  webhook, as order payments are, because no Connect webhook endpoint is
+  set up.
 
 ### Devil's advocate review, 2026-12-14
 

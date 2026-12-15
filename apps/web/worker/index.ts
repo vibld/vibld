@@ -355,7 +355,12 @@ import {
 } from './pickup-orders.ts';
 import type { OrderStripe, OrdersDeps } from './pickup-orders.ts';
 import { handleSupabaseSync } from './supabase-sync.ts';
-import { handleSiteForms, sendFormEmails } from './site-forms.ts';
+import {
+  checkPendingRefunds,
+  handleSiteForms,
+  sendFormEmails,
+} from './site-forms.ts';
+import type { RefundOutcome, RefundState } from './site-forms.ts';
 
 /** `wrangler.jsonc`'s second Cron Trigger: the custom domain plan check. */
 const DOMAIN_SWEEP_CRON = '47 9 * * *';
@@ -3675,6 +3680,25 @@ export default {
         );
       }
       if (!env.DB) return;
+      // Pickup-order refunds Stripe accepted but had not sent (D317).
+      if (stripeConfigured(env)) {
+        ctx.waitUntil(
+          checkPendingRefunds(env, refundChecker(env)).then(
+            (checked) => {
+              if (checked.succeeded + checked.failed > 0) {
+                console.log(
+                  JSON.stringify({
+                    event: 'order_refunds.checked',
+                    ...checked,
+                  }),
+                );
+              }
+            },
+            (error: unknown) =>
+              console.error('pending refund check failed', error),
+          ),
+        );
+      }
       const before = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
       ctx.waitUntil(
         new McpCallStore(env.DB).sweep(before).then(
@@ -4577,7 +4601,11 @@ function orderStripe(env: Env): OrderStripe | null {
  */
 function orderRefunder(
   env: Env,
-): (accountId: string, sessionId: string, key: string) => Promise<void> {
+): (
+  accountId: string,
+  sessionId: string,
+  key: string,
+) => Promise<RefundOutcome> {
   return async (accountId, sessionId, key) => {
     const stripe = createStripeClient(env);
     const session = await stripe.checkout.sessions.retrieve(
@@ -4616,7 +4644,9 @@ function orderRefunder(
       );
     } catch (error) {
       const failure = error as { code?: string; type?: string };
-      if (failure?.code === 'charge_already_refunded') return;
+      if (failure?.code === 'charge_already_refunded') {
+        return { id: null, pending: false };
+      }
       if (failure?.type === 'StripeIdempotencyError') {
         throw Object.assign(new Error('Refund already in progress.'), {
           refundInProgress: true,
@@ -4633,6 +4663,29 @@ function orderRefunder(
     ) {
       throw new Error(`Stripe refund ${refund.id} is ${refund.status}.`);
     }
+    return { id: refund.id, pending: refund.status === 'pending' };
+  };
+}
+
+/**
+ * Stripe's word now on a refund that was pending when it was made (D317),
+ * read on the owner's account. `requires_action` is not settled either
+ * way, so it waits with the pending ones.
+ */
+function refundChecker(
+  env: Env,
+): (accountId: string, refundId: string) => Promise<RefundState> {
+  return async (accountId, refundId) => {
+    const refund = await createStripeClient(env).refunds.retrieve(
+      refundId,
+      {},
+      { stripeAccount: accountId },
+    );
+    if (refund.status === 'succeeded') return 'succeeded';
+    if (refund.status === 'failed' || refund.status === 'canceled') {
+      return 'failed';
+    }
+    return 'pending';
   };
 }
 
