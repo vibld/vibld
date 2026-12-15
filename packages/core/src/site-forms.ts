@@ -393,6 +393,8 @@ export interface StoredSubmission {
   slot: string | null;
   status: SubmissionStatus;
   data: SubmissionData;
+  /** A paid order vibld refunded when it was canceled (D317). */
+  refunded?: boolean;
 }
 
 /**

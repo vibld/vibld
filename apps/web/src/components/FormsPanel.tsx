@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { statusesFor } from '@vibld/core';
+import { isOrderForm, statusesFor } from '@vibld/core';
 import type { SubmissionStatus } from '@vibld/core';
 import {
   exportFormResponses,
@@ -67,6 +67,9 @@ export function FormsPanel({ projectId }: { projectId: string | null }) {
   const [status, setStatus] = useState<SubmissionStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+  // The paid order waiting on the owner's yes before canceling refunds it
+  // (D317). Asked in the page, beside the order, not with confirm().
+  const [refunding, setRefunding] = useState<string | null>(null);
   // The filter the list on screen is for, so a page of older responses
   // asked for under another filter is dropped rather than appended.
   const filter = `${form ?? ''}|${status ?? ''}`;
@@ -76,6 +79,7 @@ export function FormsPanel({ projectId }: { projectId: string | null }) {
     if (!projectId) return;
     let live = true;
     shown.current = filter;
+    setRefunding(null);
     setLoad({ kind: 'loading' });
     fetchFormsInbox(projectId, { form, status }).then(
       (result) => {
@@ -144,8 +148,24 @@ export function FormsPanel({ projectId }: { projectId: string | null }) {
     );
   }
 
-  async function mark(submission: FormSubmissionView, next: SubmissionStatus) {
+  async function mark(
+    submission: FormSubmissionView,
+    next: SubmissionStatus,
+    confirmed = false,
+  ) {
     if (!projectId) return;
+    // Every order in the inbox is paid, so canceling one refunds it (D317):
+    // asked first, because a refund cannot be taken back.
+    if (
+      next === 'canceled' &&
+      isOrderForm(submission.form) &&
+      !submission.refunded &&
+      !confirmed
+    ) {
+      setRefunding(submission.id);
+      return;
+    }
+    setRefunding(null);
     const asked = filter;
     setBusy(true);
     setNote(null);
@@ -168,7 +188,11 @@ export function FormsPanel({ projectId }: { projectId: string | null }) {
             submissions: current.submissions
               .map((row) =>
                 row.id === submission.id
-                  ? { ...row, status: result.value }
+                  ? {
+                      ...row,
+                      status: result.value.status,
+                      refunded: row.refunded || result.value.refunded,
+                    }
                   : row,
               )
               .filter((row) => status === null || row.status === status),
@@ -179,6 +203,7 @@ export function FormsPanel({ projectId }: { projectId: string | null }) {
 
   async function remove(submission: FormSubmissionView) {
     if (!projectId) return;
+    setRefunding(null);
     setBusy(true);
     setNote(null);
     const result = await removeFormResponses(projectId, {
@@ -352,7 +377,7 @@ export function FormsPanel({ projectId }: { projectId: string | null }) {
                       Status{' '}
                       <select
                         value={submission.status}
-                        disabled={busy}
+                        disabled={busy || submission.refunded}
                         onChange={(event) =>
                           void mark(
                             submission,
@@ -366,7 +391,32 @@ export function FormsPanel({ projectId }: { projectId: string | null }) {
                           </option>
                         ))}
                       </select>
+                      {submission.refunded ? ' Refunded' : null}
                     </label>
+                  ) : null}
+                  {refunding === submission.id ? (
+                    <div className="forms-inbox__confirm" role="group">
+                      <p>
+                        Canceling this order refunds the visitor in full through
+                        your Stripe account. A refund cannot be taken back.
+                      </p>
+                      <button
+                        type="button"
+                        className="chip"
+                        disabled={busy}
+                        onClick={() => void mark(submission, 'canceled', true)}
+                      >
+                        Cancel and refund
+                      </button>{' '}
+                      <button
+                        type="button"
+                        className="chip"
+                        disabled={busy}
+                        onClick={() => setRefunding(null)}
+                      >
+                        Keep the order
+                      </button>
+                    </div>
                   ) : null}
                   <button
                     type="button"

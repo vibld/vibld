@@ -1,4 +1,5 @@
 import {
+  isOrderForm,
   isSubmissionStatus,
   parseSubmissionData,
   SUBMISSION_STATUSES,
@@ -59,6 +60,17 @@ export interface SiteFormsDeps {
   resolvePrincipal: (
     request: Request,
   ) => Promise<PrincipalDenied | PrincipalGranted>;
+  /**
+   * Refund a paid pickup order in full on the owner's Stripe account (D317),
+   * given the account and the order's Checkout Session. `key` makes a retry
+   * the same refund. Rejects when Stripe did not refund it. Absent where
+   * this deployment has no Stripe, and then a paid order cannot be canceled.
+   */
+  refundOrder?: (
+    accountId: string,
+    sessionId: string,
+    key: string,
+  ) => Promise<void>;
 }
 
 export const DEFAULT_FORMS_FROM = 'vibld <forms@notifications.vibld.com>';
@@ -98,6 +110,7 @@ interface SubmissionRow {
   slot: string | null;
   status: string | null;
   created_at: string;
+  refunded_at?: string | null;
 }
 
 function viewOf(row: SubmissionRow): StoredSubmission {
@@ -108,6 +121,7 @@ function viewOf(row: SubmissionRow): StoredSubmission {
     slot: row.slot,
     status: isSubmissionStatus(row.status) ? row.status : 'new',
     data: parseSubmissionData(row.data),
+    ...(row.refunded_at ? { refunded: true } : {}),
   };
 }
 
@@ -201,7 +215,8 @@ export async function handleSiteForms(
     }
     const result = await db
       .prepare(
-        `SELECT id, form, data, slot, status, created_at FROM form_submissions
+        `SELECT id, form, data, slot, status, created_at, refunded_at
+           FROM form_submissions
           WHERE project_id = ?1 AND (?2 IS NULL OR form = ?2)
             AND status <> '${UNPAID_STATUS}'
           ORDER BY created_at, id`,
@@ -239,17 +254,124 @@ export async function handleSiteForms(
       if (!isSubmissionStatus(asked.status)) {
         return json({ error: STATUS_PROBLEM }, 400);
       }
-      const changed = await db
+      const row = await db
         .prepare(
-          `UPDATE form_submissions SET status = ?3
+          `SELECT form, checkout_account, checkout_session, refunded_at,
+                  refund_attempts
+             FROM form_submissions
             WHERE project_id = ?1 AND id = ?2 AND status <> '${UNPAID_STATUS}'`,
         )
-        .bind(projectId, asked.id, asked.status)
+        .bind(projectId, asked.id)
+        .first<{
+          form: string;
+          checkout_account: string | null;
+          checkout_session: string | null;
+          refunded_at: string | null;
+          refund_attempts: number | null;
+        }>();
+      if (!row) return json({ error: 'No such response.' }, 404);
+      // A refunded order (D317) has given the money back; reopening it
+      // would show an order nobody paid for.
+      if (row.refunded_at) {
+        if (asked.status !== 'canceled') {
+          return json(
+            { error: 'This order was refunded, so it stays canceled.' },
+            409,
+          );
+        }
+        // Repairs a status a racing edit wrote after the refund.
+        await db
+          .prepare(
+            `UPDATE form_submissions SET status = 'canceled'
+              WHERE project_id = ?1 AND id = ?2 AND status <> '${UNPAID_STATUS}'`,
+          )
+          .bind(projectId, asked.id)
+          .run();
+        return json({ id: asked.id, status: 'canceled', refunded: true });
+      }
+      // Canceling a paid order refunds it (D317), before the status moves:
+      // an order marked canceled with the visitor still charged is the
+      // outcome this exists to prevent.
+      const refund =
+        asked.status === 'canceled' &&
+        isOrderForm(row.form) &&
+        row.checkout_account !== null &&
+        row.checkout_session !== null;
+      if (refund) {
+        if (!deps.refundOrder) {
+          return json(
+            {
+              error:
+                'Refunds are not available here, so the order was not canceled. Refund it in your Stripe dashboard first.',
+            },
+            503,
+          );
+        }
+        try {
+          // Stripe replays a key's first result, failures included, so
+          // each failed attempt moves to a new key. A second refund of a
+          // refunded charge is refused by Stripe, so this cannot pay twice.
+          await deps.refundOrder(
+            row.checkout_account!,
+            row.checkout_session!,
+            `order-refund:${projectId}:${asked.id}:${row.refund_attempts ?? 0}`,
+          );
+        } catch (error) {
+          if ((error as { refundInProgress?: boolean })?.refundInProgress) {
+            return json(
+              {
+                error:
+                  'This order is already being refunded. Reload in a moment.',
+              },
+              409,
+            );
+          }
+          console.error('forms: order refund failed', projectId, error);
+          await db
+            .prepare(
+              `UPDATE form_submissions SET refund_attempts = refund_attempts + 1
+                WHERE project_id = ?1 AND id = ?2`,
+            )
+            .bind(projectId, asked.id)
+            .run();
+          return json(
+            {
+              error:
+                'Stripe did not refund this order, so it was not canceled. Try again, or refund it in your Stripe dashboard.',
+            },
+            502,
+          );
+        }
+      }
+      const changed = await db
+        .prepare(
+          `UPDATE form_submissions
+              SET status = ?3,
+                  refunded_at = CASE WHEN ?4 = 1 THEN ?5 ELSE refunded_at END
+            WHERE project_id = ?1 AND id = ?2 AND status <> '${UNPAID_STATUS}'
+              AND (refunded_at IS NULL OR ?3 = 'canceled')`,
+        )
+        .bind(
+          projectId,
+          asked.id,
+          asked.status,
+          refund ? 1 : 0,
+          new Date().toISOString(),
+        )
         .run();
       if (!changed.meta.changes) {
+        if (refund) {
+          // Refunded, then removed by the owner meanwhile. The refund
+          // stands; there is nothing left to mark.
+          console.error('forms: refunded order vanished', projectId, asked.id);
+        }
         return json({ error: 'No such response.' }, 404);
       }
-      return json({ id: asked.id, status: asked.status });
+      return json({
+        id: asked.id,
+        status: asked.status,
+        ...(refund ? { refunded: true } : {}),
+      });
     }
     const email = asked.email;
     if (typeof email !== 'boolean') {
@@ -310,7 +432,8 @@ export async function handleSiteForms(
     .all<{ form: string; count: number; last_at: string }>();
   const page = await db
     .prepare(
-      `SELECT id, form, data, slot, status, created_at FROM form_submissions
+      `SELECT id, form, data, slot, status, created_at, refunded_at
+           FROM form_submissions
         WHERE project_id = ?1 AND (?2 IS NULL OR form = ?2)
           AND status <> '${UNPAID_STATUS}'
           AND (?6 IS NULL OR status = ?6)

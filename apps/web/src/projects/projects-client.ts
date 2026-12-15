@@ -967,6 +967,8 @@ export interface FormSubmissionView {
   /** Where the owner has got with a quote request (D304). */
   status: SubmissionStatus;
   data: Record<string, string | string[]>;
+  /** A paid order refunded when it was canceled (D317). */
+  refunded?: boolean;
 }
 
 /** A form, by how many responses it has and when the latest came. */
@@ -1031,6 +1033,7 @@ export async function fetchFormsInbox(
       submissions: body.submissions.filter(isSubmissionView).map((row) => ({
         ...row,
         status: isSubmissionStatus(row.status) ? row.status : 'new',
+        refunded: row.refunded === true,
       })),
       next: typeof body.next === 'string' ? body.next : null,
     },
@@ -1059,15 +1062,20 @@ export async function saveFormStatus(
   responseId: string,
   status: SubmissionStatus,
   deps: ClientDeps = {},
-): Promise<ProjectResult<SubmissionStatus>> {
+): Promise<ProjectResult<{ status: SubmissionStatus; refunded: boolean }>> {
   const result = await call(
     `/api/projects/${encodeURIComponent(id)}/forms`,
     { method: 'PATCH', body: { id: responseId, status } },
     deps,
   );
   if (!result.ok) return result;
-  const saved = (result.value as { status?: unknown }).status;
-  return isSubmissionStatus(saved) ? { ok: true, value: saved } : MALFORMED;
+  const saved = result.value as { status?: unknown; refunded?: unknown };
+  return isSubmissionStatus(saved.status)
+    ? {
+        ok: true,
+        value: { status: saved.status, refunded: saved.refunded === true },
+      }
+    : MALFORMED;
 }
 
 /** Remove one response, or every response to one form. */

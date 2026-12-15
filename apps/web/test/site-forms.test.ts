@@ -7,7 +7,7 @@ import {
   handleSiteForms,
   sendFormEmails,
 } from '../worker/site-forms.ts';
-import type { SiteFormsEnv } from '../worker/site-forms.ts';
+import type { SiteFormsDeps, SiteFormsEnv } from '../worker/site-forms.ts';
 import type { PrincipalGranted } from '../worker/principal.ts';
 import { SqliteD1Database } from './fakes/sqlite-d1.ts';
 import { schemaSql } from './fakes/schema.ts';
@@ -21,7 +21,10 @@ import { schemaSql } from './fakes/schema.ts';
 const ORIGIN = 'https://app.example.com';
 const NOW = new Date('2026-10-27T12:00:00.000Z');
 
-async function world(overrides: Partial<SiteFormsEnv> = {}) {
+async function world(
+  overrides: Partial<SiteFormsEnv> = {},
+  refundOrder?: SiteFormsDeps['refundOrder'],
+) {
   const db = new SqliteD1Database(schemaSql());
   for (const [id, user, name] of [
     ['p1', 'alice', 'Grace Church'],
@@ -70,6 +73,7 @@ async function world(overrides: Partial<SiteFormsEnv> = {}) {
       {
         resolvePrincipal: async () =>
           ({ denied: null, principal: { userId: user } }) as PrincipalGranted,
+        ...(refundOrder ? { refundOrder } : {}),
       },
     );
     return response;
@@ -327,6 +331,192 @@ describe('the forms inbox (D281)', () => {
       ).status,
       404,
     );
+  });
+
+  describe('canceling a paid order (D317)', () => {
+    const paidOrder = async (db: SqliteD1Database) =>
+      db
+        .prepare(
+          `INSERT INTO form_submissions
+             (id, project_id, form, data, created_at, status,
+              checkout_account, checkout_session)
+           VALUES ('o1', 'p1', 'order', '{"name":"Ada"}',
+                   '2026-10-27T10:00:00.000Z', 'new', 'acct_1', 'cs_1')`,
+        )
+        .run();
+    const cancel = { id: 'o1', status: 'canceled' };
+
+    it('refunds it once, then keeps it canceled', async () => {
+      const refunds: string[][] = [];
+      const { db, call } = await world({}, async (account, session, key) => {
+        refunds.push([account, session, key]);
+      });
+      await paidOrder(db);
+
+      const canceled = await call(
+        'alice',
+        'PATCH',
+        '/api/projects/p1/forms',
+        cancel,
+      );
+      assert.deepEqual(await canceled.json(), {
+        id: 'o1',
+        status: 'canceled',
+        refunded: true,
+      });
+      assert.deepEqual(refunds, [['acct_1', 'cs_1', 'order-refund:p1:o1:0']]);
+
+      // Asked again (a second tab): no second refund.
+      const again = await call(
+        'alice',
+        'PATCH',
+        '/api/projects/p1/forms',
+        cancel,
+      );
+      assert.equal(again.status, 200);
+      assert.equal(refunds.length, 1);
+
+      // Reopening a refunded order is refused.
+      const reopened = await call('alice', 'PATCH', '/api/projects/p1/forms', {
+        id: 'o1',
+        status: 'new',
+      });
+      assert.equal(reopened.status, 409);
+
+      const listed = (await (
+        await call('alice', 'GET', '/api/projects/p1/forms')
+      ).json()) as { submissions: { id: string; refunded?: boolean }[] };
+      assert.equal(listed.submissions[0]!.refunded, true);
+    });
+
+    it('leaves the order as it was when Stripe does not refund it', async () => {
+      const { db, call } = await world({}, async () => {
+        throw new Error('card_declined');
+      });
+      await paidOrder(db);
+      const response = await call(
+        'alice',
+        'PATCH',
+        '/api/projects/p1/forms',
+        cancel,
+      );
+      assert.equal(response.status, 502);
+      const row = await db
+        .prepare(
+          `SELECT status, refunded_at FROM form_submissions WHERE id = 'o1'`,
+        )
+        .first<{ status: string; refunded_at: string | null }>();
+      assert.deepEqual({ ...row }, { status: 'new', refunded_at: null });
+    });
+
+    it('tries again under a new key after a failed refund', async () => {
+      const keys: string[] = [];
+      const { db, call } = await world({}, async (_a, _s, key) => {
+        keys.push(key);
+        if (keys.length === 1) throw new Error('api_error');
+      });
+      await paidOrder(db);
+      const first = await call(
+        'alice',
+        'PATCH',
+        '/api/projects/p1/forms',
+        cancel,
+      );
+      assert.equal(first.status, 502);
+      const second = await call(
+        'alice',
+        'PATCH',
+        '/api/projects/p1/forms',
+        cancel,
+      );
+      assert.equal(second.status, 200);
+      assert.deepEqual(keys, ['order-refund:p1:o1:0', 'order-refund:p1:o1:1']);
+    });
+
+    it('answers 409 while another request is refunding the order', async () => {
+      const { db, call } = await world({}, async () => {
+        throw Object.assign(new Error('busy'), { refundInProgress: true });
+      });
+      await paidOrder(db);
+      const response = await call(
+        'alice',
+        'PATCH',
+        '/api/projects/p1/forms',
+        cancel,
+      );
+      assert.equal(response.status, 409);
+    });
+
+    it('puts a refunded order back to canceled when a racing edit moved it', async () => {
+      const { db, call } = await world({}, async () => {});
+      await paidOrder(db);
+      await db
+        .prepare(
+          `UPDATE form_submissions SET status = 'ready',
+             refunded_at = '2026-12-14T06:00:00.000Z' WHERE id = 'o1'`,
+        )
+        .run();
+      const response = await call(
+        'alice',
+        'PATCH',
+        '/api/projects/p1/forms',
+        cancel,
+      );
+      assert.equal(response.status, 200);
+      const row = await db
+        .prepare(`SELECT status FROM form_submissions WHERE id = 'o1'`)
+        .first<{ status: string }>();
+      assert.equal(row?.status, 'canceled');
+    });
+
+    it('refuses to cancel a paid order where nothing can refund it', async () => {
+      const { db, call } = await world();
+      await paidOrder(db);
+      const response = await call(
+        'alice',
+        'PATCH',
+        '/api/projects/p1/forms',
+        cancel,
+      );
+      assert.equal(response.status, 503);
+    });
+
+    it('marks an order ready or picked up without refunding', async () => {
+      let refunds = 0;
+      const { db, call } = await world({}, async () => {
+        refunds += 1;
+      });
+      await paidOrder(db);
+      for (const status of ['ready', 'picked-up']) {
+        const response = await call(
+          'alice',
+          'PATCH',
+          '/api/projects/p1/forms',
+          {
+            id: 'o1',
+            status,
+          },
+        );
+        assert.deepEqual(await response.json(), { id: 'o1', status });
+      }
+      assert.equal(refunds, 0);
+    });
+
+    it("never refunds another account's order", async () => {
+      let refunds = 0;
+      const { db, call } = await world({}, async () => {
+        refunds += 1;
+      });
+      await paidOrder(db);
+      const response = await call(
+        'bob',
+        'PATCH',
+        '/api/projects/p1/forms',
+        cancel,
+      );
+      assert.equal(response.status, 404);
+      assert.equal(refunds, 0);
+    });
   });
 
   it('names an export after the project and form', () => {

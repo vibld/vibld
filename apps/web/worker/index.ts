@@ -4567,6 +4567,75 @@ function orderStripe(env: Env): OrderStripe | null {
   };
 }
 
+/**
+ * Refund a canceled pickup order in full (D317): the Checkout Session's
+ * payment, on the owner's own Stripe account, where the charge was made,
+ * with vibld's application fee returned too, so canceling costs the owner
+ * nothing of vibld's. The same `key` is the same refund, so a retry or a
+ * second tab cannot refund twice; a charge already refunded (by the owner
+ * in their Stripe dashboard, say) counts as done.
+ */
+function orderRefunder(
+  env: Env,
+): (accountId: string, sessionId: string, key: string) => Promise<void> {
+  return async (accountId, sessionId, key) => {
+    const stripe = createStripeClient(env);
+    const session = await stripe.checkout.sessions.retrieve(
+      sessionId,
+      {},
+      { stripeAccount: accountId },
+    );
+    const intent =
+      typeof session.payment_intent === 'string'
+        ? session.payment_intent
+        : session.payment_intent?.id;
+    if (session.payment_status !== 'paid' || !intent) {
+      throw new Error('The order has no payment to refund.');
+    }
+    // A paid-plan owner's order carries no application fee, and asking
+    // Stripe to refund a fee that does not exist is refused.
+    const payment = await stripe.paymentIntents.retrieve(
+      intent,
+      { expand: ['latest_charge'] },
+      { stripeAccount: accountId },
+    );
+    const charge = payment.latest_charge;
+    const hasFee =
+      typeof charge === 'object' &&
+      charge !== null &&
+      Boolean(charge.application_fee);
+    let refund;
+    try {
+      refund = await stripe.refunds.create(
+        {
+          payment_intent: intent,
+          ...(hasFee ? { refund_application_fee: true } : {}),
+          metadata: { vibld_reason: 'order canceled' },
+        },
+        { stripeAccount: accountId, idempotencyKey: key },
+      );
+    } catch (error) {
+      const failure = error as { code?: string; type?: string };
+      if (failure?.code === 'charge_already_refunded') return;
+      if (failure?.type === 'StripeIdempotencyError') {
+        throw Object.assign(new Error('Refund already in progress.'), {
+          refundInProgress: true,
+        });
+      }
+      throw error;
+    }
+    // 'pending' is a refund Stripe accepted and is still sending (a low
+    // balance on the owner's account can hold it); it counts as given.
+    if (
+      refund.status === 'failed' ||
+      refund.status === 'canceled' ||
+      refund.status === 'requires_action'
+    ) {
+      throw new Error(`Stripe refund ${refund.id} is ${refund.status}.`);
+    }
+  };
+}
+
 function ordersDeps(env: Env): OrdersDeps {
   const payments = paymentsDeps(env);
   return {
@@ -4981,6 +5050,7 @@ async function route(
   ) {
     return handleSiteForms(request, env, {
       resolvePrincipal: (req) => resolvePrincipal(req, env),
+      ...(stripeConfigured(env) ? { refundOrder: orderRefunder(env) } : {}),
     });
   }
   if (
