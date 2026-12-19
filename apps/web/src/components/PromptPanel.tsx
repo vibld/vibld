@@ -47,6 +47,33 @@ const EXAMPLES = [
   },
 ];
 
+/**
+ * The first request's examples on the organizer front door (D318): the
+ * sign-up sheets and event pages vibld is aimed at for now.
+ */
+const ORGANIZER_EXAMPLES = [
+  {
+    label: 'Volunteer shifts',
+    prompt:
+      'A sign-up sheet for our park cleanup on Saturday, April 18: three two-hour shifts of 12 people each, a list of things to bring, and where to meet.',
+  },
+  {
+    label: 'Potluck',
+    prompt:
+      'A potluck sign-up for our block party where people claim a main dish, a side, a dessert or drinks, with a few places for each.',
+  },
+  {
+    label: 'Team snacks',
+    prompt:
+      'A snack sign-up for our soccer team, one family per Saturday from March to May, showing which weeks are already taken.',
+  },
+  {
+    label: 'Event page',
+    prompt:
+      'An event page for our school fun run with the date, the route, a volunteer sign-up with stations and places left, and a contact for questions.',
+  },
+];
+
 type OptionId =
   | 'style'
   | 'gallery'
@@ -133,6 +160,13 @@ export interface PromptPanelProps {
    */
   picks?: LocatedPick[];
   onRemovePick?: (index: number) => void;
+  /**
+   * The organizer front door (D318): until a project has been built, the
+   * first request is framed as a sign-up sheet or event page, and the
+   * options, the showcase prompts and the three directions wait behind
+   * "More options". Off where the composer is mounted on its own.
+   */
+  organizer?: boolean;
 }
 
 /**
@@ -178,6 +212,7 @@ export function PromptPanel({
   referenceImages = [],
   onReferenceImagesChange,
   resetLabel = 'Start over',
+  organizer = false,
 }: PromptPanelProps) {
   // A template's brief, when vibld.com sent one (D106): filled once, to be
   // read, edited or sent like anything typed.
@@ -254,6 +289,12 @@ export function PromptPanel({
   // Once there is a conversation, the examples are noise: what to type next
   // comes from what was just built, not from a generic starting point.
   const started = state.transcript.length > 0;
+  // The organizer front door (D318) holds until there is a project, or until
+  // somebody asks for everything else.
+  const [allOptions, setAllOptions] = useState(false);
+  const focused =
+    organizer && !allOptions && !started && state.acceptedSnapshot === null;
+  const examples = organizer ? ORGANIZER_EXAMPLES : EXAMPLES;
   // "Force a validation failure" exists to exercise the failure path
   // against the deterministic provider. Against a real model it only
   // spends a run on a checkpoint designed to be rejected, so it is not
@@ -543,7 +584,11 @@ export function PromptPanel({
     <form className="prompt" onSubmit={handleSubmit}>
       <div className="prompt__head">
         <label className="prompt__label" htmlFor={promptId}>
-          {started ? 'Message vibld' : 'Describe your application'}
+          {started
+            ? 'Message vibld'
+            : focused
+              ? 'What are you organizing?'
+              : 'Describe your application'}
         </label>
         {started || state.running ? (
           <button
@@ -559,7 +604,7 @@ export function PromptPanel({
 
       {started ? null : (
         <div className="prompt__examples" aria-label="Examples">
-          {EXAMPLES.map((example) => (
+          {examples.map((example) => (
             <button
               key={example.label}
               type="button"
@@ -574,7 +619,7 @@ export function PromptPanel({
         </div>
       )}
 
-      {started ? null : (
+      {started || focused ? null : (
         // Requests written to show off the 3D scenes, the animated
         // backgrounds and motion (packages/ai/src/showcase.ts), the same
         // ones vibld.com/showcase links here with.
@@ -630,7 +675,9 @@ export function PromptPanel({
         placeholder={
           started
             ? 'Ask a question, or describe a change…'
-            : 'A landing page for…'
+            : focused
+              ? 'A sign-up sheet for…'
+              : 'A landing page for…'
         }
         onChange={(event) => setPrompt(event.target.value)}
         onKeyDown={onPromptKeyDown}
@@ -671,7 +718,16 @@ export function PromptPanel({
 
       <div className="prompt__toolbar">
         <div className="options" role="group" aria-label="Options">
-          {options.map((option) => {
+          {focused ? (
+            <button
+              type="button"
+              className="linkbutton"
+              onClick={() => setAllOptions(true)}
+            >
+              More options
+            </button>
+          ) : null}
+          {(focused ? [] : options).map((option) => {
             const isOpen = open === option.id;
             return (
               <button
@@ -707,7 +763,9 @@ export function PromptPanel({
             answers "is there a project", so it is the thing to ask: a
             failed first build still appends a transcript turn.
           */}
-            {state.acceptedSnapshot === null && state.generation === 'model' ? (
+            {!focused &&
+            state.acceptedSnapshot === null &&
+            state.generation === 'model' ? (
               <button
                 type="button"
                 className="button"

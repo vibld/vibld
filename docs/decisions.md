@@ -1291,6 +1291,41 @@ ordering and quote screens vibld's designs draw saved nothing.
   decision card D306, "Backlog all four").** Toast, the OpenTable Partner
   API, Mindbody and Reserve with Google each need a contract or approval.
 
+### A 90-day niche wedge, 2026-12-19
+
+Three months after launch, production had 11 outside accounts, one outside
+build and no revenue, and almost all of the work had gone into features
+rather than distribution. A strategy council of six reviewers read the
+facts (the project files' `strategy-council/facts-2026-12-19.md`) and
+agreed on one thing: no revamp or rewrite of the general builder.
+
+- **D318. Aim vibld at sign-up sheets and event pages for volunteer
+  organizers for 90 days (Chris, 2026-12-19: decision card D318, "90-day
+  niche wedge").** Other features are frozen: no new ones, and those that
+  exist stay as they are. About 60 founder hours over the 90 days and at
+  most $300 in spend. The kill criteria, checked against production: on day
+  30, fewer than 5 outside users who built and published; on day 60, fewer
+  than 150 real visitors or under 20% of signups reaching a published site;
+  on day 90, fewer than 25 published outside sites with a real form
+  response, or fewer than 3 payments. Missing one puts vibld in maintenance
+  mode. The front door built for it:
+  - A sign-up sheet design, Linden Creek Cleanup Day
+    (`packages/ai/data/niche-sites.ts`): one page, shifts and a bring list
+    that each hold a set number of places, a thank-you page.
+  - vibld.com/for/sign-up-sheets, first in the /for list, whose Start yours
+    button opens the builder with that design's brief (D106). The home
+    page's hero speaks to organizers and links to it.
+  - The builder's first request asks what is being organized and offers
+    sign-up sheet examples; the options row, the showcase prompts and the
+    three directions wait behind More options until a project exists. Ship
+    lists Publish first.
+  - Turnstile on published forms (D281) is already in the publish Worker
+    and turns on once its two Worker secrets exist.
+- **D319. Write to the outside users, with Chris reviewing first (Chris,
+  2026-12-19: decision card D319, "Yes, draft for my review").** One email
+  to the nine outside accounts that look real, from Chris, sent only once
+  he presses Send on the draft.
+
 ### End-to-end QC, 2026-12-14
 
 A QC pass over production and main at ef2939e found no 5xx anywhere and a

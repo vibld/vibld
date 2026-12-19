@@ -434,7 +434,7 @@ describe("each design's own typefaces (D103, D108)", () => {
 
   it('gives no two designs the same set, across both batches', () => {
     // Both imported batches, then vibld's own series (D256, D283).
-    assert.equal(designs.length, 207 + 88 + 24 + 28);
+    assert.equal(designs.length, 207 + 88 + 24 + 29);
     const seen = new Map<string, string>();
     for (const t of designs) {
       const other = seen.get(key(t));

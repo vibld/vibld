@@ -35,8 +35,21 @@ export async function loader({ request }: { request: Request }) {
   const { templateCatalog } = await import('../template-cards.server');
   const { cards } = await templateCatalog();
   const byId = new Map(cards.map((card) => [card.id, card]));
+  // The page's own start button (D318): the builder opens with the design's
+  // brief in the composer, as "Start from this template" does (D106).
+  let startUrl: string | null = null;
+  if (niche.start) {
+    const { designBrief } = await import('@vibld/ai/design-templates');
+    const brief = designBrief(niche.start);
+    if (!brief) throw new Error(`${niche.slug} starts from ${niche.start}`);
+    startUrl = `${SITE.appUrl}/#${new URLSearchParams({
+      template: niche.start,
+      brief,
+    }).toString()}`;
+  }
   return {
     slug: niche.slug,
+    startUrl,
     cards: niche.templates
       .map((id) => byId.get(id))
       .filter((card): card is TemplateCard => !!card),
@@ -48,7 +61,7 @@ export async function loader({ request }: { request: Request }) {
  * the catalog has for it, what comes back and what to know first.
  */
 export default function Niche() {
-  const { slug, cards } = useLoaderData<typeof loader>();
+  const { slug, cards, startUrl } = useLoaderData<typeof loader>();
   const niche = nicheFor(slug);
   if (!niche) throw data('Not found', { status: 404 });
   const others = NICHES.filter(
@@ -57,7 +70,18 @@ export default function Niche() {
 
   return (
     <>
-      <PageHead eyebrow={niche.label} title={niche.title} lead={niche.lead} />
+      <PageHead eyebrow={niche.label} title={niche.title} lead={niche.lead}>
+        {startUrl ? (
+          <p className="lb-after__cta">
+            <a className="button" href={startUrl}>
+              Start yours
+            </a>
+            <span className="lb-note">
+              Opens the builder with this design, ready to describe your event.
+            </span>
+          </p>
+        ) : null}
+      </PageHead>
       <section
         className="lb-section lb-section--tight"
         aria-labelledby="designs-title"

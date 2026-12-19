@@ -90,7 +90,8 @@
   //
   // Turnstile for forms on published sites (D281, worker/forms.ts) is on
   // when both FORMS_TURNSTILE_SITE_KEY and FORMS_TURNSTILE_SECRET_KEY are
-  // set. Both are Worker secrets synced by deploy-publish.yml from the
-  // GitHub secrets of the same names; the site key is public, but keeping
-  // it beside its secret means one is never deployed without the other.
+  // set. Both are Worker secrets, set on the Worker itself: Workers Builds
+  // deploys keep them and nothing syncs them (D310). The site key is public,
+  // but keeping it beside its secret means one is never set without the
+  // other.
 }

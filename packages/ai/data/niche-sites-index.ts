@@ -36,6 +36,17 @@ const data: unknown = [
     addedOn: '2026-10-27',
   },
   {
+    id: 'linden-creek-cleanup',
+    name: 'Linden Creek Cleanup Day',
+    summary: 'One-page volunteer sign-up sheet with shifts and a bring list',
+    kind: 'site',
+    useCase: 'small-business',
+    category: 'community',
+    format: 'design',
+    batch: 'niche-sites',
+    addedOn: '2026-10-27',
+  },
+  {
     id: 'cedar-hollow-hoa',
     name: 'Cedar Hollow HOA',
     summary: 'Homeowners association site with notices and documents',

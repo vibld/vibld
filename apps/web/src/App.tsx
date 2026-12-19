@@ -385,6 +385,8 @@ function Builder() {
               resetLabel={
                 projects.mode === 'server' ? 'New project' : 'Start over'
               }
+              // Sign-up sheets and event pages first (D318).
+              organizer
               style={state.style}
               onStyleChange={(style) => session.setStyle(style)}
               galleryStyle={state.galleryStyle}

@@ -138,15 +138,7 @@ export function ShipMenu({
         {snapshot ? (
           <>
             {note ? <p className="pane-note">{note}</p> : null}
-            <section
-              className="ship__section"
-              aria-labelledby={`${panelId}-export`}
-            >
-              <h2 className="ship__heading" id={`${panelId}-export`}>
-                Export
-              </h2>
-              <ExportButton snapshot={snapshot} />
-            </section>
+            {/* Publish first: a sign-up sheet is shared by its link (D318). */}
             <section
               className="ship__section"
               aria-labelledby={`${panelId}-publish`}
@@ -208,6 +200,15 @@ export function ShipMenu({
                   />
                 </>
               ) : null}
+            </section>
+            <section
+              className="ship__section"
+              aria-labelledby={`${panelId}-export`}
+            >
+              <h2 className="ship__heading" id={`${panelId}-export`}>
+                Export
+              </h2>
+              <ExportButton snapshot={snapshot} />
             </section>
             <section
               className="ship__section"

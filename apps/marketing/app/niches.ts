@@ -30,6 +30,12 @@ export interface Niche {
   templates: string[];
   /** The template subcategory those designs are listed under. */
   gallery: string;
+  /**
+   * The design the page's own start button opens the builder with, by id
+   * (D318): its brief goes in the composer, as "Start from this template"
+   * does. One of `templates`.
+   */
+  start?: string;
   /** Other subcategories worth a look from this page. */
   also?: { label: string; href: string }[];
   /** What somebody might ask for, as they might write it. */
@@ -45,6 +51,35 @@ export const FORMS_LINE =
   'Forms on a site you publish with vibld send their responses to the Forms tab in the builder, with an email when one arrives. A preview keeps nothing, so testing a form there leaves the inbox empty.';
 
 export const NICHES: Niche[] = [
+  {
+    slug: 'sign-up-sheets',
+    kind: 'organization',
+    label: 'Sign-up sheets',
+    title: 'A sign-up sheet for your volunteers',
+    description:
+      'A volunteer sign-up sheet from one sentence: shifts that hold a set number of people and close when full, a bring list, and every response in your inbox, built by vibld.',
+    lead: 'Shifts that fill and close on their own, a list of things to bring, and every name in one inbox. Share one link instead of keeping a spreadsheet.',
+    templates: ['linden-creek-cleanup', 'maple-street-pta'],
+    gallery: '/templates/websites/community',
+    start: 'linden-creek-cleanup',
+    asks: [
+      'A sign-up sheet for our park cleanup on April 18 with three two-hour shifts of 12 people each.',
+      'A potluck sign-up where people claim a main, a side, a dessert or drinks, with a few of each.',
+      'A volunteer page for our food drive with shifts, a bring list and a note on where to park.',
+      'A snack sign-up for the soccer team, one family per Saturday, that shows which weeks are taken.',
+    ],
+    produces: [
+      'One page with the event facts, a row per shift with the places left, and the form right under it.',
+      'Places that close themselves: each shift holds the number you set, and a full one is grayed out for the next person.',
+      'A thank-you page that names the shift they picked, with a calendar file to add it.',
+    ],
+    limits: [
+      'Places are counted and enforced on a site you publish with vibld, so two people cannot take the last spot.',
+      'vibld emails you when someone signs up. It does not send reminders to your volunteers.',
+      'Need to change the shifts later? Ask in the builder and publish again.',
+      FORMS_LINE,
+    ],
+  },
   {
     slug: 'churches',
     kind: 'organization',

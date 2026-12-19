@@ -16,6 +16,8 @@ describe('the niche pages (D285)', () => {
     for (const niche of NICHES) {
       assert.ok(niche.templates.length > 0, niche.slug);
       for (const id of niche.templates) assert.ok(ids.has(id), id);
+      if (niche.start)
+        assert.ok(niche.templates.includes(niche.start), niche.start);
       assert.ok(GALLERIES.has(niche.gallery), niche.gallery);
       for (const also of niche.also ?? [])
         assert.ok(GALLERIES.has(also.href), also.href);
@@ -29,6 +31,12 @@ describe('the niche pages (D285)', () => {
       assert.match(niche.slug, /^[a-z-]+$/);
       assert.ok(niche.limits.includes(FORMS_LINE), niche.slug);
     }
+  });
+
+  it('leads with the sign-up sheet page and starts it from its design (D318)', () => {
+    const [first] = NICHES;
+    assert.equal(first?.slug, 'sign-up-sheets');
+    assert.equal(first?.start, 'linden-creek-cleanup');
   });
 
   it('is written without an em-dash', () => {

@@ -466,6 +466,125 @@ export default [
       'Apple and pencil clip art, Comic Sans, photos of children who could be identified, and asking for children’s full names.',
   },
   {
+    id: 'linden-creek-cleanup',
+    name: 'Linden Creek Cleanup Day',
+    summary: 'One-page volunteer sign-up sheet with shifts and a bring list',
+    category: 'community',
+    useCase: 'small-business',
+    purpose:
+      'a one-page sign-up sheet for a volunteer-run creek cleanup: what, when and where at a glance, shifts that each hold a set number of people and close when full, a list of things to bring that people claim, and the organizer’s contact, so nobody has to keep a spreadsheet or answer the same email twice.',
+    audience: [
+      'Neighbors who saw the link in a group chat and have a minute',
+      'Returning volunteers checking which shift still has room',
+      'The organizer, who needs a list of names on the morning',
+    ],
+    mood: 'Fresh, outdoorsy and plainly organized, like a clipboard on a picnic table by the water: creek green, a sunny tangerine for what is still open, and a lot of white space.',
+    imagery:
+      'The place itself: the creek bank, gloves and grabbers laid out on a tarp, a pile of filled bags at the end of the morning. One wide photo at the top, cropped low and wide like a horizon.',
+    spacing:
+      'Compact and scannable on a phone: 48 to 72px between sections, shift rows at least 64px tall so a thumb finds them.',
+    palette: [
+      { role: 'river mist', hex: '#f5f8f2' },
+      { role: 'deep moss', hex: '#15281d' },
+      { role: 'creek green', hex: '#1d6b47' },
+      { role: 'tangerine', hex: '#ffb347' },
+    ],
+    tokens: {
+      background: '#f5f8f2',
+      foreground: '#15281d',
+      primary: '#1d6b47',
+      accent: '#ffb347',
+    },
+    corners: [8, 16, 24],
+    display: {
+      family: 'National Park',
+      axis: 'wght@600;800',
+      use: 'the event name, section titles and the places-left numbers',
+    },
+    body: {
+      family: 'Teachers',
+      axis: 'wght@400;600',
+      use: 'dates, shift rows, the form and the fine print',
+    },
+    typeWhy:
+      'National Park was drawn from the lettering on park trail signs, so it reads as outdoors before a word is read and stays bold enough for a big "3 left"; Teachers is plain and very legible at phone sizes, where most people will sign up.',
+    headline: 'Pick a shift. Bring a friend.',
+    subcopy:
+      'Saturday, April 18, at the Linden Creek footbridge. Gloves, grabbers and coffee are on us; we just need hands.',
+    cta: 'Pick your shift',
+    pages: [
+      {
+        path: '/',
+        title: 'Sign up',
+        sections:
+          'event facts, shifts with places left and the sign-up form, things to bring, what to expect, organizer contact',
+      },
+      {
+        path: '/thanks',
+        title: 'You are signed up',
+        sections:
+          'which shift and item they chose, add-to-calendar link, where to meet, how to cancel by email',
+      },
+    ],
+    layout: [
+      'Wide, low photo of the creek with the event name, date, time and meeting point set on a mist panel beside it',
+      'Fact strip: date, time window, meeting point with a map link, and who to contact',
+      'Shift list: one row per shift with its time, its job and a big places-left number in tangerine, full rows grayed and marked Full',
+      'The sign-up form directly under the list: name, email, shift as radio buttons that mirror the rows above, and an optional phone',
+      'Bring list: items people claim with the second form, each showing how many are still needed',
+      'What to expect: three short lines on parking, kids and what to wear',
+      'Organizer card with a first name, an email link and a line on canceling',
+    ],
+    collections: [],
+    forms: [
+      {
+        name: 'shifts',
+        purpose: 'A volunteer signs up for one shift.',
+        fields: 'name, email, shift (radio), phone (optional), note',
+        slots: {
+          field: 'shift',
+          options: {
+            'Early crew 8:00-10:00': 12,
+            'Mid crew 10:00-12:00': 12,
+            'Sorting and weigh-in 11:30-12:30': 4,
+            'Coffee and check-in 7:45-10:00': 3,
+          },
+        },
+      },
+      {
+        name: 'bring',
+        purpose: 'Someone claims one thing to bring.',
+        fields: 'name, email, item (radio)',
+        slots: {
+          field: 'item',
+          options: {
+            'Box of contractor bags': 3,
+            'Box of work gloves': 4,
+            'Water jug, 5 gallon': 2,
+            'Snacks for 20': 2,
+          },
+        },
+      },
+    ],
+    outbound: [
+      'The meeting point opens in the visitor’s map app from an address in content.ts.',
+    ],
+    components: [
+      'Shift row: time on the left, job in the middle, places left as a large number on the right, the whole row a label for its radio button',
+      'Places-left badge that turns gray and reads Full at zero',
+      'Fact strip of four icon-free label and value pairs',
+    ],
+    interactions: [
+      'On load each list reads its slots endpoint and updates the numbers and disables full options',
+      'Choosing a shift row scrolls the form into view with that shift already picked',
+      'After a sign-up the thanks page names the shift and offers an .ics download built in the page',
+    ],
+    signatureMotion:
+      'when the places-left numbers arrive from the slots endpoint they tick down from the full capacity to what is left, once, in under half a second.',
+    avoid:
+      'Clip-art leaves and recycling arrows, a countdown clock, asking for anything beyond name, email and an optional phone, and promising reminder emails the site cannot send.',
+  },
+  {
     id: 'cedar-hollow-hoa',
     name: 'Cedar Hollow HOA',
     summary: 'Homeowners association site with notices and documents',

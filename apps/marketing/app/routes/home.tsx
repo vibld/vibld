@@ -152,9 +152,16 @@ function Hero() {
             {words.join(' ')} <span className="lb-hl">{last}</span>
           </h1>
           <p className="lb-hero__sub">
-            Describe a site or an app. vibld can sketch three directions, writes
-            a spec for the one you pick, builds a real React project, checks its
-            own work, and hands you code you can read line by line.
+            Running a volunteer day, a potluck or a fundraiser? Describe it, and
+            vibld builds the sign-up sheet: shifts that close when they are
+            full, a list of things to bring, and every name in one inbox.
+          </p>
+          {/* The front door for volunteer organizers (D318). */}
+          <p className="lb-after__cta">
+            <Link className="button" to="/for/sign-up-sheets">
+              Make a sign-up sheet
+              <Arrow />
+            </Link>
           </p>
           <AskForm />
           <p className="lb-ask__note">

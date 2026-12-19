@@ -134,7 +134,7 @@ beforeEach(() => {
 });
 
 describe('the Ship menu', () => {
-  it('holds export, publish and push to GitHub', async () => {
+  it('holds publish, export and push to GitHub, publish first (D318)', async () => {
     serving(BOUND);
     const view = await mount(
       <ShipMenu project={PROJECT} snapshot={SNAPSHOT} />,
@@ -144,7 +144,7 @@ describe('the Ship menu', () => {
     const headings = [...view.container.querySelectorAll('h2')].map(
       (each) => each.textContent,
     );
-    assert.deepEqual(headings, ['Export', 'Publish', 'Push to GitHub']);
+    assert.deepEqual(headings, ['Publish', 'Export', 'Push to GitHub']);
     const buttons = view.buttons();
     assert.ok(
       buttons.some((each) => /Download \.zip/.test(each)),

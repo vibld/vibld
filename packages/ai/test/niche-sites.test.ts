@@ -24,8 +24,8 @@ import {
 } from '../src/niche-sites.ts';
 
 describe('the niche site series (D283, D284, D296, D305)', () => {
-  it('has the 28 designs, each listed under a subcategory', () => {
-    assert.equal(NICHE_TEMPLATES.length, 28);
+  it('has the 29 designs, each listed under a subcategory', () => {
+    assert.equal(NICHE_TEMPLATES.length, 29);
     const listed = new Set(listedDesignTemplates().map((t) => t.id));
     for (const t of NICHE_TEMPLATES) {
       assert.ok(listed.has(t.id), `${t.id} listed`);
@@ -44,7 +44,7 @@ describe('the niche site series (D283, D284, D296, D305)', () => {
 
   it('counts the niches Chris chose', () => {
     const by = (c: string) => NICHE_SPECS.filter((s) => s.category === c);
-    assert.equal(by('community').length, 4);
+    assert.equal(by('community').length, 5);
     assert.equal(by('real-estate').length, 2);
     assert.equal(by('celebrations').length, 10);
     assert.equal(by('services').length, 8);

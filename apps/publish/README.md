@@ -85,8 +85,10 @@ invite-only site (D295) forms sit behind the same link or password gate as
 its pages.
 
 Turnstile is on when the Worker has both `FORMS_TURNSTILE_SITE_KEY` and
-`FORMS_TURNSTILE_SECRET_KEY` (synced by deploy-publish.yml from the GitHub
-secrets of the same names). Each HTML page served under the publish domain
+`FORMS_TURNSTILE_SECRET_KEY`, Worker secrets set on the Worker itself
+(Workers Builds deploys keep them and nothing syncs them, D310;
+deploy-publish.yml, run by hand, still copies them from the GitHub secrets
+of the same names). Each HTML page served under the publish domain
 then gets a small loader that renders an invisible widget inside any form
 posting to `/__vibld/forms/`. An owner's own domain gets no Turnstile,
 since a widget names the hostnames it runs on.

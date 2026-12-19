@@ -8,6 +8,7 @@ import type { StylePresetId } from '@vibld/ai/style-presets';
 import type { BuilderState } from '../src/generation/session.ts';
 import type { PlanMode } from '../src/generation/plan-builder.ts';
 import { PromptPanel } from '../src/components/PromptPanel.tsx';
+import type { PromptPanelProps } from '../src/components/PromptPanel.tsx';
 import { DEFAULT_LIMITS } from '../worker/request-guard.ts';
 
 /**
@@ -47,7 +48,10 @@ const TURN = [
   { runId: 'run-1', prompt: 'hello' },
 ] as BuilderState['transcript'];
 
-async function mount(state: BuilderState) {
+async function mount(
+  state: BuilderState,
+  extra: Partial<PromptPanelProps> = {},
+) {
   const sent: Sent[] = [];
   const resets: number[] = [];
   const cancels: number[] = [];
@@ -75,6 +79,7 @@ async function mount(state: BuilderState) {
         onCancel={() => cancels.push(1)}
         onCancelExplore={() => exploreCancels.push(1)}
         onModelChange={() => {}}
+        {...extra}
       />,
     );
   });
@@ -124,6 +129,7 @@ async function mount(state: BuilderState) {
             onCancel={() => cancels.push(1)}
             onCancelExplore={() => exploreCancels.push(1)}
             onModelChange={() => {}}
+            {...extra}
           />,
         );
       });
@@ -648,6 +654,49 @@ describe('what a build is expected to cost (Chris, 2026-10-05)', () => {
     assert.doesNotMatch(view.text(), /a build/);
     await view.render(builder({ models, model: 'luna', generation: 'fake' }));
     assert.doesNotMatch(view.text(), /a build/);
+    view.unmount();
+  });
+});
+
+/**
+ * The organizer front door (D318): a first request framed as a sign-up
+ * sheet, with everything else one click away, until there is a project.
+ */
+describe('PromptPanel on the organizer front door', () => {
+  it('asks what is being organized and offers sign-up sheet examples', async () => {
+    const view = await mount(builder(), { organizer: true });
+    assert.match(view.text(), /What are you organizing\?/);
+    await view.press(/Volunteer shifts/);
+    assert.match(view.prompt().value, /sign-up sheet/);
+    assert.equal(view.button(/Cybersecurity/), undefined);
+    view.unmount();
+  });
+
+  it('keeps the options, showcase and directions behind More options', async () => {
+    const view = await mount(builder(), { organizer: true });
+    const [first] = SHOWCASE_PROMPTS;
+    assert.equal(view.button(/^Style/), undefined);
+    assert.equal(view.button(/^Templates/), undefined);
+    assert.equal(view.button(/Show me three directions/), undefined);
+    assert.equal(view.button(new RegExp(`^${first!.name}$`)), undefined);
+    await view.press(/More options/);
+    assert.ok(view.button(/^Style/));
+    assert.ok(view.button(/^Templates/));
+    assert.ok(view.button(/Show me three directions/));
+    assert.equal(view.button(/More options/), undefined);
+    assert.match(view.text(), /Describe your application/);
+    view.unmount();
+  });
+
+  it('gives the whole composer back once there is a project', async () => {
+    const view = await mount(
+      builder({
+        acceptedSnapshot: { revision: 'r1', files: [] },
+      } as Partial<BuilderState>),
+      { organizer: true },
+    );
+    assert.ok(view.button(/^Style/));
+    assert.equal(view.button(/More options/), undefined);
     view.unmount();
   });
 });

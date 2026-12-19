@@ -524,7 +524,7 @@ export function LiveBuild({ children }: { children: ReactNode }) {
 }
 
 /**
- * "What do you want to build?", and the suggestions under it.
+ * "Or describe what you need", and the suggestions under it.
  *
  * A real form so Enter submits it, but it goes nowhere: without JavaScript
  * it reloads this page at the builder, which is already showing a finished
@@ -555,7 +555,7 @@ export function AskForm() {
 
   return (
     <form className="lb-ask" action={SITE.appUrl} onSubmit={submit}>
-      <label htmlFor={inputId}>What do you want to build?</label>
+      <label htmlFor={inputId}>Or describe what you need</label>
       <div className="lb-ask__row">
         <textarea
           id={inputId}
@@ -565,7 +565,7 @@ export function AskForm() {
           value={value}
           onChange={(event) => setValue(event.target.value)}
           onKeyDown={onKeyDown}
-          placeholder="A site for my Saturday wheel-throwing classes, where people pick a two-hour slot."
+          placeholder="A sign-up sheet for our creek cleanup on April 18: three shifts of 12 people and a list of things to bring."
         />
         <div className="lb-ask__actions">
           <button className="button lb-ask__go" type="submit">
