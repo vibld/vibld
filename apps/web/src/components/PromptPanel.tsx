@@ -27,6 +27,8 @@ import {
   briefStorage,
   takeTemplateBrief,
 } from '../templates/template-brief.ts';
+import { guessFacts, withFacts } from '../generation/organizer-facts.ts';
+import type { OrganizerFacts } from '../generation/organizer-facts.ts';
 
 /** A short label on the chip, and the whole request it puts in the box. */
 const EXAMPLES = [
@@ -72,6 +74,29 @@ const ORGANIZER_EXAMPLES = [
     prompt:
       'An event page for our school fun run with the date, the route, a volunteer sign-up with stations and places left, and a contact for questions.',
   },
+];
+
+/** The longest each fact can be, and the room all four take in a request. */
+const FACT_CHARS = 160;
+const FACTS_ROOM = 4 * (FACT_CHARS + 24) + 40;
+
+const FACT_FIELDS: {
+  key: keyof OrganizerFacts;
+  label: string;
+  placeholder: string;
+}[] = [
+  {
+    key: 'when',
+    label: 'When',
+    placeholder: 'Saturday, April 18, 9 AM to 3 PM',
+  },
+  { key: 'where', label: 'Where', placeholder: 'Linden Creek Park, north lot' },
+  {
+    key: 'slots',
+    label: 'Shifts or slots',
+    placeholder: 'Three 2-hour shifts, 12 people each',
+  },
+  { key: 'contact', label: 'Contact', placeholder: 'An email or phone number' },
 ];
 
 type OptionId =
@@ -244,6 +269,9 @@ export function PromptPanel({
     };
   }, [sentBrief]);
   const [failNext, setFailNext] = useState(false);
+  // The facts step before an organizer's first build (D325): null until
+  // Generate is first pressed, then what each field holds.
+  const [facts, setFacts] = useState<OrganizerFacts | null>(null);
   // A screenshot upload in flight: Send waits for it, or the build would
   // start without it and the next one would carry it (D251).
   const [uploading, setUploading] = useState(false);
@@ -274,6 +302,7 @@ export function PromptPanel({
         )
       : null;
   const failId = useId();
+  const factsId = useId();
   const referenceId = useId();
   const panelId = useId();
   const referenceRef = useRef<HTMLInputElement | null>(null);
@@ -295,6 +324,10 @@ export function PromptPanel({
   const focused =
     organizer && !allOptions && !started && state.acceptedSnapshot === null;
   const examples = organizer ? ORGANIZER_EXAMPLES : EXAMPLES;
+  // Room for the four facts at their longest, so adding them can never
+  // push the request past what the server accepts.
+  const asksFacts =
+    focused && prompt.trimEnd().length + FACTS_ROOM <= MAX_BRIEF_CHARS;
   // "Force a validation failure" exists to exercise the failure path
   // against the deterministic provider. Against a real model it only
   // spends a run on a checkpoint designed to be rejected, so it is not
@@ -326,6 +359,7 @@ export function PromptPanel({
   function clearPerRequestFields() {
     setPrompt('');
     setFailNext(false);
+    setFacts(null);
   }
 
   // Fires for a run this form did not start, which is the case that was
@@ -360,8 +394,19 @@ export function PromptPanel({
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (disabled || uploading || prompt.trim().length === 0) return;
+    // The organizer's first Generate asks for the facts first (D325),
+    // unless the request is too long to carry them.
+    if (asksFacts && facts === null) {
+      setFacts(guessFacts(prompt));
+      return;
+    }
+    const request = facts ? withFacts(prompt, facts) : prompt;
+    send(request.length <= MAX_BRIEF_CHARS ? request : prompt);
+  }
+
+  function send(request: string) {
     onSubmit(
-      prompt,
+      request,
       failNext ? 'fail-validation' : 'succeed',
       style,
       trimmedReference(),
@@ -684,6 +729,40 @@ export function PromptPanel({
         disabled={disabled}
       />
 
+      {facts ? (
+        <fieldset className="prompt__facts" aria-describedby={factsId}>
+          <legend>A few facts for the first draft</legend>
+          <p id={factsId} className="option-panel__about">
+            With these the page can be published as built. Leave one blank and
+            vibld fills it in for you to check.
+          </p>
+          {FACT_FIELDS.map((field) => (
+            <label key={field.key} className="prompt__fact">
+              <span>{field.label}</span>
+              <input
+                type="text"
+                className="prompt__input"
+                value={facts[field.key]}
+                maxLength={FACT_CHARS}
+                placeholder={field.placeholder}
+                onChange={(event) =>
+                  setFacts({ ...facts, [field.key]: event.target.value })
+                }
+                disabled={disabled}
+              />
+            </label>
+          ))}
+          <button
+            type="button"
+            className="linkbutton"
+            onClick={() => send(prompt)}
+            disabled={disabled || uploading}
+          >
+            Skip and generate
+          </button>
+        </fieldset>
+      ) : null}
+
       {options.map((option) => (
         <div
           key={option.id}
@@ -823,7 +902,9 @@ export function PromptPanel({
                   ? 'Thinking…'
                   : started
                     ? 'Send'
-                    : 'Generate'}
+                    : asksFacts && facts === null
+                      ? 'Continue'
+                      : 'Generate'}
             </button>
           </div>
         </div>

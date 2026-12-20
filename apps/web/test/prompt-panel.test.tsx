@@ -140,6 +140,7 @@ async function mount(
     failNext,
     text: () => container.textContent ?? '',
     type: (value: string) => set(prompt(), value),
+    set,
     reference_: (value: string) => set(reference(), value),
     async tickFailNext() {
       await act(async () => {
@@ -685,6 +686,55 @@ describe('PromptPanel on the organizer front door', () => {
     assert.ok(view.button(/Show me three directions/));
     assert.equal(view.button(/More options/), undefined);
     assert.match(view.text(), /Describe your application/);
+    view.unmount();
+  });
+
+  it('asks for the facts before the first build, filled from the request (D325)', async () => {
+    const view = await mount(builder(), { organizer: true });
+    await view.press(/Volunteer shifts/);
+    assert.ok(view.button(/^Continue$/));
+    await view.send();
+    assert.equal(view.sent.length, 0, 'nothing is sent before the facts');
+    assert.match(view.text(), /A few facts for the first draft/);
+    const fields = [
+      ...view.container.querySelectorAll<HTMLInputElement>(
+        '.prompt__facts input',
+      ),
+    ];
+    assert.deepEqual(
+      fields.map((field) => field.value),
+      ['Saturday, April 18', '', 'three two-hour shifts of 12 people each', ''],
+    );
+    await view.set(fields[1]!, 'Linden Creek Park');
+    await view.set(fields[3]!, 'cleanup@example.org');
+    await view.send();
+    assert.equal(view.sent.length, 1);
+    const sent = view.sent[0]!.prompt;
+    assert.match(sent, /^A sign-up sheet for our park cleanup/);
+    assert.match(sent, /- When: Saturday, April 18/);
+    assert.match(sent, /- Where: Linden Creek Park/);
+    assert.match(sent, /- Contact: cleanup@example\.org/);
+    view.unmount();
+  });
+
+  it('sends the request as typed when the facts are skipped', async () => {
+    const view = await mount(builder(), { organizer: true });
+    await view.type('A potluck sign-up for our block party');
+    await view.send();
+    await view.press(/Skip and generate/);
+    assert.deepEqual(
+      view.sent.map((entry) => entry.prompt),
+      ['A potluck sign-up for our block party'],
+    );
+    view.unmount();
+  });
+
+  it('asks for no facts outside the organizer front door', async () => {
+    const view = await mount(builder());
+    await view.type('A landing page for a bakery');
+    await view.send();
+    assert.equal(view.sent.length, 1);
+    assert.equal(view.container.querySelector('.prompt__facts'), null);
     view.unmount();
   });
 

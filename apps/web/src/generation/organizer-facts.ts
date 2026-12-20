@@ -1,0 +1,99 @@
+/**
+ * The few facts a sign-up sheet cannot be published without (D325).
+ *
+ * A first build from "a sign-up sheet for our cleanup" invents a date, a
+ * meeting place and an email address, and the organizer then has to find
+ * and replace each one before the page can go out. Asking for the four of
+ * them once, before the build, costs a few seconds and saves that edit.
+ *
+ * Read off the request where it already says them, so nothing is asked
+ * twice. The guesses are only a starting point: every field is shown,
+ * editable, before anything is sent.
+ */
+export interface OrganizerFacts {
+  when: string;
+  where: string;
+  slots: string;
+  contact: string;
+}
+
+const MONTH =
+  '(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
+const WEEKDAY = '(?:mon|tues|wednes|thurs|fri|satur|sun)day';
+const NUMBER =
+  '(?:\\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|a few|several)';
+
+const WHEN_PATTERNS = [
+  // "from March to May"
+  new RegExp(`\\bfrom ${MONTH}\\.? to ${MONTH}\\b`, 'i'),
+  // "Saturday, April 18" or "April 18, 2027"
+  new RegExp(
+    `\\b(?:${WEEKDAY},?\\s+)?${MONTH}\\.?\\s+\\d{1,2}(?:st|nd|rd|th)?(?:,?\\s+\\d{4})?\\b`,
+    'i',
+  ),
+  // "18 April"
+  new RegExp(`\\b\\d{1,2}(?:st|nd|rd|th)?\\s+${MONTH}\\b(?:\\s+\\d{4})?`, 'i'),
+  // "4/18" or "4/18/2027"
+  /\b\d{1,2}\/\d{1,2}(?:\/\d{2,4})?\b/,
+  // "every Saturday", "on Saturday", "this Saturday"
+  new RegExp(`\\b(?:every|on|this|next)\\s+${WEEKDAY}s?\\b`, 'i'),
+];
+
+const SLOTS_PATTERN = new RegExp(
+  `\\b${NUMBER}\\b[^.,;:]{0,30}?\\b(?:shifts?|slots?|stations?|spots?|places?|tables?|weeks?)\\b(?:\\s+of\\s+\\d+\\s+\\w+(?:\\s+each)?)?`,
+  'i',
+);
+
+const EMAIL = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/;
+const PHONE = /(?:\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}\b/;
+
+/** A capitalized place after "at", "in" or "meet at", that is not a date. */
+const WHERE_PATTERN =
+  /\b(?:meet(?:ing)? at|at|in)\s+((?:the\s+)?[A-Z][\w'’.&-]*(?:\s+(?:[A-Z][\w'’.&-]*|of|and|on))*)/;
+const NOT_A_PLACE = new RegExp(`^(?:the\\s+)?(?:${MONTH}|${WEEKDAY})\\b`, 'i');
+
+function firstMatch(text: string, patterns: RegExp[]): string {
+  for (const pattern of patterns) {
+    const found = pattern.exec(text);
+    if (found) return found[0].trim();
+  }
+  return '';
+}
+
+function guessWhere(text: string): string {
+  const pattern = new RegExp(WHERE_PATTERN.source, 'g');
+  for (const found of text.matchAll(pattern)) {
+    const place = found[1]!.replace(/\s+(?:of|and|on)$/, '').trim();
+    if (!NOT_A_PLACE.test(place)) return place;
+  }
+  return '';
+}
+
+/** What the request already says, field by field; empty where it says nothing. */
+export function guessFacts(request: string): OrganizerFacts {
+  return {
+    when: firstMatch(request, WHEN_PATTERNS),
+    where: guessWhere(request),
+    slots: SLOTS_PATTERN.exec(request)?.[0].trim() ?? '',
+    contact: firstMatch(request, [EMAIL, PHONE]),
+  };
+}
+
+/**
+ * The request with the facts after it, in words the model reads as given
+ * rather than as something to invent. A blank field is left out, so the
+ * model fills only that one, and says so in its list of invented content.
+ */
+export function withFacts(request: string, facts: OrganizerFacts): string {
+  const lines = [
+    ['When', facts.when],
+    ['Where', facts.where],
+    ['Shifts or slots', facts.slots],
+    ['Contact', facts.contact],
+  ]
+    .map(([label, value]) => [label, value!.trim()] as const)
+    .filter(([, value]) => value.length > 0)
+    .map(([label, value]) => `- ${label}: ${value}`);
+  if (lines.length === 0) return request;
+  return `${request.trimEnd()}\n\nUse these facts exactly as given:\n${lines.join('\n')}`;
+}
