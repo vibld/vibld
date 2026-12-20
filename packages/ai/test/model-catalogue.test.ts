@@ -68,6 +68,7 @@ describe('the model catalogue', () => {
     // wants is theirs to choose. Those older models used to be left out on
     // exactly that reasoning, and this says so if one goes missing again.
     for (const id of [
+      'claude-fable-5-2',
       'claude-fable-5-1',
       'claude-fable-5',
       'claude-opus-5-5',
@@ -117,6 +118,7 @@ describe('effort support', () => {
       'claude-opus-5',
       'claude-sonnet-5-5',
       'claude-sonnet-5',
+      'claude-fable-5-2',
       'claude-fable-5-1',
     ]) {
       assert.equal(findModel(id)?.supportsEffort, true, id);
@@ -246,6 +248,7 @@ describe('cache rates', () => {
     // Read off the pricing pages on 2026-09-23. Each of these was billed at
     // a tenth of input before, two to five times what the read costs.
     const published: Record<string, number> = {
+      'claude-fable-5-2': 0.2,
       'claude-fable-5-1': 0.25,
       'claude-opus-5-5': 0.2,
       'deepseek-flash': 0.006,

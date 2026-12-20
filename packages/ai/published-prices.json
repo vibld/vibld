@@ -3,6 +3,17 @@
   "prices": [
     {
       "provider": "anthropic",
+      "model": "claude-fable-5-2",
+      "rates": {
+        "input": 8,
+        "output": 40,
+        "cache-read": 0.2,
+        "cache-write": 10
+      },
+      "source": "https://platform.claude.com/docs/en/models/fable-5-2/overview"
+    },
+    {
+      "provider": "anthropic",
       "model": "claude-fable-5-1",
       "rates": {
         "input": 10,

@@ -184,10 +184,23 @@ export function cacheRatesFor(model: ModelChoice): {
 
 export const MODEL_CATALOGUE: readonly ModelChoice[] = [
   {
+    id: 'claude-fable-5-2',
+    provider: 'anthropic',
+    label: 'Claude Fable 5.2',
+    note: 'Most capable, and a fifth cheaper than Fable 5.1. Schema-enforced output.',
+    inputMicroUsd: 8,
+    outputMicroUsd: 40,
+    contextWindow: 1_000_000,
+    maxOutputTokens: 128_000,
+    supportsEffort: true,
+    // A fortieth of its input rate, as Fable 5.1's is (D327).
+    cacheReadMicroUsd: 0.2,
+  },
+  {
     id: 'claude-fable-5-1',
     provider: 'anthropic',
     label: 'Claude Fable 5.1',
-    note: 'Most capable, and the dearest. Schema-enforced output.',
+    note: 'The previous Fable, kept for projects that chose it. Schema-enforced output.',
     inputMicroUsd: 10,
     outputMicroUsd: 50,
     contextWindow: 1_000_000,

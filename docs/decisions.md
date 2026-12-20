@@ -1326,6 +1326,29 @@ agreed on one thing: no revamp or rewrite of the general builder.
   to the nine outside accounts that look real, from Chris, sent only once
   he presses Send on the draft.
 
+### Prompt-guide review, 2026-12-19
+
+A read of 22 public prompting guides for ideas vibld could borrow found most
+of them already in place (the visual review, spec checks, the list of
+invented content, conditional prompt sections, effort). The write-up is in
+the project files, `competitors/god-of-prompt.md`.
+
+- **D325. Ask the organizer for the few facts a sign-up sheet needs before
+  its first build (Chris, 2026-12-19: decision card D325, "Build it now").**
+  One short form after the first request: date, place, the shifts or slots
+  and a contact, filled in from the request where it already says them. A
+  first draft with real facts can be published without editing out
+  placeholders. Built in its own pull request; no model change.
+- **D326. A free volunteer sign-up sheet playbook, read behind a free vibld
+  account (Chris, 2026-12-19: decision card D326, "Yes, behind free
+  sign-up").** Linked from vibld.com/for/sign-up-sheets. Built in its own
+  pull request, for Chris to review before it ships.
+- **D327. Offer Claude Fable 5.2 and keep Fable 5.1 (Chris, 2026-12-19:
+  decision card D327, "Add 5.2, keep 5.1").** $8 input and $40 output per
+  million tokens, $0.20 cache read and $10 cache write, read off Anthropic's
+  model page on 2026-12-19. The Fable family now opens on 5.2; a project
+  that chose 5.1 keeps it.
+
 ### End-to-end QC, 2026-12-14
 
 A QC pass over production and main at ef2939e found no 5xx anywhere and a
