@@ -4768,9 +4768,20 @@ export const OPENAPI = {
               'application/json': {
                 schema: {
                   type: 'object',
-                  required: ['email', 'forms', 'submissions', 'next'],
+                  required: [
+                    'email',
+                    'confirmations',
+                    'forms',
+                    'submissions',
+                    'next',
+                  ],
                   properties: {
                     email: { type: 'boolean' },
+                    confirmations: {
+                      type: 'boolean',
+                      description:
+                        'D328. Whether a visitor who takes a place on a sign-up sheet is emailed a confirmation.',
+                    },
                     forms: {
                       type: 'array',
                       items: {
@@ -4821,6 +4832,12 @@ export const OPENAPI = {
                               ],
                             },
                           },
+                          canceledAt: {
+                            type: 'string',
+                            format: 'date-time',
+                            description:
+                              'D328. When the visitor gave their place back; absent otherwise.',
+                          },
                         },
                       },
                     },
@@ -4869,7 +4886,7 @@ export const OPENAPI = {
         summary:
           "Switch the email about new responses on or off, or set a response's status.",
         description:
-          'D281. `{ "email" }`: on by default, new responses are emailed, at most one email a minute per project, to the address the owner signs in with. D304. `{ "id", "status" }`: marks one response new, quoted, won or lost.',
+          'D281. `{ "email" }`: on by default, new responses are emailed, at most one email a minute per project, to the address the owner signs in with. D304. `{ "id", "status" }`: marks one response new, quoted, won or lost. D328. `{ "confirmations" }`: on by default, a visitor who takes a place on a sign-up sheet and gives an email address is sent a confirmation with a cancel link.',
         tags: ['Projects'],
         security: [{ clerk: [] }],
         parameters: [],
@@ -4883,6 +4900,11 @@ export const OPENAPI = {
                     type: 'object',
                     required: ['email'],
                     properties: { email: { type: 'boolean' } },
+                  },
+                  {
+                    type: 'object',
+                    required: ['confirmations'],
+                    properties: { confirmations: { type: 'boolean' } },
                   },
                   {
                     type: 'object',
@@ -4911,6 +4933,11 @@ export const OPENAPI = {
                       type: 'object',
                       required: ['email'],
                       properties: { email: { type: 'boolean' } },
+                    },
+                    {
+                      type: 'object',
+                      required: ['confirmations'],
+                      properties: { confirmations: { type: 'boolean' } },
                     },
                     {
                       type: 'object',

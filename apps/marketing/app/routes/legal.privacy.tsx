@@ -165,20 +165,22 @@ export default function Privacy() {
           <strong>Forms on published sites.</strong> When a visitor sends a form
           on a site published with vibld, we store what they entered, with the
           time, in Cloudflare D1 for the site&apos;s owner, and email the owner
-          a copy through Resend (the owner can turn the email off). The owner
-          decides what the form asks and what is done with the answers. We keep
-          responses only to show them to the owner and do not use them for
-          anything else. On <code>vibld-preview.dev</code> addresses the form
-          can be checked with Cloudflare Turnstile. A visitor&apos;s IP address
-          is used, without storing it, to limit how fast forms can be sent.
-          Visitors who want a response seen, changed or removed should contact
-          the site&apos;s owner, who can remove it in the builder. A pickup
-          order is paid through Stripe Checkout on the owner&apos;s own Stripe
-          account: Stripe receives the visitor&apos;s email address with the
-          order, and we store the order and the ids of its Stripe account and
-          checkout session for the owner. An order whose payment is not
-          completed is not shown to the owner and is deleted automatically,
-          usually within two hours.
+          a copy through Resend (the owner can turn the email off). When a
+          visitor takes a place on a sign-up sheet and gives an email address,
+          we email them a confirmation through Resend with a link to cancel,
+          unless the owner has turned that off. The owner decides what the form
+          asks and what is done with the answers. We keep responses only to show
+          them to the owner and do not use them for anything else. On{' '}
+          <code>vibld-preview.dev</code> addresses the form can be checked with
+          Cloudflare Turnstile. A visitor&apos;s IP address is used, without
+          storing it, to limit how fast forms can be sent. Visitors who want a
+          response seen, changed or removed should contact the site&apos;s
+          owner, who can remove it in the builder. A pickup order is paid
+          through Stripe Checkout on the owner&apos;s own Stripe account: Stripe
+          receives the visitor&apos;s email address with the order, and we store
+          the order and the ids of its Stripe account and checkout session for
+          the owner. An order whose payment is not completed is not shown to the
+          owner and is deleted automatically, usually within two hours.
         </li>
       </ul>
 

@@ -9929,3 +9929,63 @@ describe('content a build wrote (Codex review of #440)', () => {
     assert.match(finding?.detail ?? '', /lowercase/);
   });
 });
+
+describe('forms that look finished and are not (D328)', () => {
+  // As a real build wrote them on 2026-12-22: the page read its places from
+  // the slots route and nothing on the site limited them.
+  const page = (note: string) => `export default function Page() {
+  useEffect(() => { void fetch('/__vibld/forms/cleanup/slots'); }, []);
+  return <main><h1>Cleanup</h1>
+    <form method='post' action='/__vibld/forms/cleanup'><p>${note}</p></form>
+  </main>;
+}`;
+  const limits = (name: string) =>
+    JSON.stringify({
+      forms: {
+        [name]: { slots: { field: 'shift', options: { '8 to 10 AM': 12 } } },
+      },
+    });
+  const errorsOf = (files: Record<string, string>) =>
+    checkDesign(project(files)).errors.filter((f) =>
+      f.check.startsWith('form-'),
+    );
+
+  it('is an error to show places left that nothing limits', () => {
+    const path = 'src/pages/Page.tsx';
+    const [missing] = errorsOf({ [path]: page('Pick one.') });
+    assert.equal(missing?.check, 'form-limits');
+    assert.match(missing?.detail ?? '', /public\/vibld\.forms\.json/);
+    assert.match(missing?.detail ?? '', /"cleanup"/);
+    // Another form's limits are not this one's.
+    assert.equal(
+      errorsOf({
+        [path]: page('Pick one.'),
+        'public/vibld.forms.json': limits('potluck'),
+      }).length,
+      1,
+    );
+    assert.deepEqual(
+      errorsOf({
+        [path]: page('Pick one.'),
+        'public/vibld.forms.json': limits('cleanup'),
+      }),
+      [],
+    );
+  });
+
+  it('is an error to call a form that sends a demonstration', () => {
+    const files = { 'public/vibld.forms.json': limits('cleanup') };
+    const [finding] = errorsOf({
+      ...files,
+      'src/pages/Page.tsx': page('This sign-up form is a demonstration.'),
+    });
+    assert.equal(finding?.check, 'form-demonstration');
+    assert.deepEqual(
+      errorsOf({
+        'src/pages/Page.tsx':
+          '<form><p>This form is a demonstration.</p></form>',
+      }),
+      [],
+    );
+  });
+});

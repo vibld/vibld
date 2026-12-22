@@ -1,4 +1,8 @@
-import { contentProblems } from '@vibld/core';
+import {
+  contentProblems,
+  FORMS_CONFIG_SOURCE_PATH,
+  parseFormsConfig,
+} from '@vibld/core';
 import { isBackdropPath, isVibldWritten } from './backdrops.ts';
 import { isI18nPath } from './languages.ts';
 import { isMarkdownPath } from './markdown.ts';
@@ -10247,6 +10251,57 @@ function mediaFindings(
     }));
 }
 
+/** The slots route of one form, or of a form named by an expression. */
+const SLOTS_ROUTE =
+  /\/__vibld\/forms\/([a-z0-9][a-z0-9-]*|\$\{[^}]*\})\/slots/g;
+/** A form that vibld takes the responses of. */
+const FORMS_ROUTE = /\/__vibld\/forms\/(?:[a-z0-9]|\$\{)/;
+/** The page telling its visitors that its form does nothing. */
+const DEMONSTRATION =
+  /\bform (?:here |on this page )?is (?:only |just )?a (?:demonstration|demo)\b/i;
+
+/**
+ * Forms that look finished and are not (D328).
+ *
+ * A page that shows places left reads them from the form's slots, and the
+ * limits those come from are in `public/vibld.forms.json`. Without the file
+ * the page still shows "12 places open", every time, and takes a thirteenth
+ * person: nothing on the page or in the build says so. And a form that is
+ * sent to vibld works, so a note that it is a demonstration turns people
+ * away from it.
+ */
+function formFindings(
+  files: ProjectFileLike[],
+  source: string,
+): DesignFinding[] {
+  const findings: DesignFinding[] = [];
+  const { forms } = parseFormsConfig(
+    files.find((file) => file.path === FORMS_CONFIG_SOURCE_PATH)?.content,
+  );
+  const limited = Object.values(forms).some((form) => form.slots);
+  const asked = new Set(
+    [...source.matchAll(SLOTS_ROUTE)].map((match) => match[1]!),
+  );
+  for (const name of asked) {
+    const named = !name.startsWith('$');
+    if (named ? forms[name]?.slots : limited) continue;
+    findings.push({
+      severity: 'error',
+      check: 'form-limits',
+      detail: `The page shows the places left for ${named ? `the form "${name}"` : 'a form'}, but ${FORMS_CONFIG_SOURCE_PATH} does not limit it, so nothing stops a full choice from taking more people. Write ${FORMS_CONFIG_SOURCE_PATH} as {"forms":{"${named ? name : 'form-name'}":{"slots":{"field":"<the field's name>","options":{"<the exact value sent>":<places>}}}}}, with every choice the form offers.`,
+    });
+  }
+  if (FORMS_ROUTE.test(source) && DEMONSTRATION.test(source)) {
+    findings.push({
+      severity: 'error',
+      check: 'form-demonstration',
+      detail:
+        'The page says its form is a demonstration, but the form is sent to /__vibld/forms/ and its responses reach the owner. Remove that sentence.',
+    });
+  }
+  return findings;
+}
+
 /**
  * Check a finished project against its spec and the universal rules.
  *
@@ -10346,6 +10401,7 @@ export function checkDesign(
       detail: `${problem} Fix the content file so it fits its schema.`,
     })),
   );
+  findings.push(...formFindings(files, source));
   if (options.mediaPaths) {
     findings.push(
       ...mediaFindings(options.mediaPaths, files, css + '\n' + source),

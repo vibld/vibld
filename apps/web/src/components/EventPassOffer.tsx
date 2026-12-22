@@ -55,7 +55,12 @@ export function EventPassOffer({
           no subscription. It does not count toward your 3 projects.
         </p>
       )}
-      <button type="button" disabled={busy} onClick={() => void buy()}>
+      <button
+        type="button"
+        className="button"
+        disabled={busy}
+        onClick={() => void buy()}
+      >
         {busy
           ? 'Opening checkout…'
           : renew

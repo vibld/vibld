@@ -1336,6 +1336,29 @@ describe('a design repair that breaks a project that built', () => {
     assert.equal(kept.result, ACCEPTED);
   });
 
+  it('keeps the summary of what was built, not of what the repair corrected', async () => {
+    const repairResult = {
+      ...ACCEPTED,
+      summary: 'Keep the existing page intact while fixing the header.',
+    };
+    const { deps: d } = deps(
+      { ok: true },
+      { rebuild: { ok: true }, repairResult },
+    );
+    const { fake } = store();
+    const outcome = await verifyAndRepair(
+      ENV,
+      PARAMS,
+      { ...BUILT, summary: 'A sign-up sheet for a park cleanup.' },
+      { ...d, store: fake },
+    );
+    assert.equal(outcome.repaired, true);
+    assert.equal(
+      outcome.result?.summary,
+      'A sign-up sheet for a park cleanup.',
+    );
+  });
+
   it('hands back an edit accepted before a repair that was refused for it', async () => {
     // Another tab accepted rev-9 after the first build, so the repair's
     // base no longer matched and it was refused with what the store held.

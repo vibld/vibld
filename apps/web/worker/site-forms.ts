@@ -1,4 +1,5 @@
 import {
+  isEmailAddress,
   isOrderForm,
   isSubmissionStatus,
   parseSubmissionData,
@@ -31,6 +32,9 @@ const STATUS_PROBLEM = `"status" is one of ${SUBMISSION_STATUSES.join(', ')}.`;
  *                                              `status`, `before`, `limit`)
  *     PATCH  /api/projects/:id/forms           `{ "email": false }` stops
  *                                              the email about new ones;
+ *                                              `{ "confirmations": false }`
+ *                                              stops the email to visitors
+ *                                              who sign up (D328);
  *                                              `{ "id", "status" }` marks a
  *                                              response quoted, won or lost
  *                                              (D304)
@@ -41,6 +45,7 @@ const STATUS_PROBLEM = `"status" is one of ${SUBMISSION_STATUSES.join(', ')}.`;
  *
  * And the email: `sendFormEmails`, every minute, one email per project
  * with what came in since the last, to the address the owner signs in with.
+ * The email to a visitor who took a place is `signup-confirmations.ts`.
  *
  * A project that is not the caller's answers 404, as every project route
  * does.
@@ -126,6 +131,7 @@ interface SubmissionRow {
   created_at: string;
   refunded_at?: string | null;
   refund_failed_at?: string | null;
+  canceled_at?: string | null;
 }
 
 function viewOf(row: SubmissionRow): StoredSubmission {
@@ -138,6 +144,7 @@ function viewOf(row: SubmissionRow): StoredSubmission {
     data: parseSubmissionData(row.data),
     ...(row.refunded_at ? { refunded: true } : {}),
     ...(row.refund_failed_at && !row.refunded_at ? { refundFailed: true } : {}),
+    ...(row.canceled_at ? { canceledAt: row.canceled_at } : {}),
   };
 }
 
@@ -146,15 +153,30 @@ async function ownedProject(
   db: D1Database,
   userId: string,
   projectId: string,
-): Promise<{ name: string; emailOff: boolean } | null> {
+): Promise<{
+  name: string;
+  emailOff: boolean;
+  confirmOff: boolean;
+} | null> {
   const row = await db
     .prepare(
-      `SELECT name, COALESCE(form_email_off, 0) AS form_email_off
+      `SELECT name, COALESCE(form_email_off, 0) AS form_email_off,
+              COALESCE(confirm_email_off, 0) AS confirm_email_off
          FROM projects WHERE id = ?1 AND user_id = ?2`,
     )
     .bind(projectId, userId)
-    .first<{ name: string; form_email_off: number }>();
-  return row ? { name: row.name, emailOff: row.form_email_off === 1 } : null;
+    .first<{
+      name: string;
+      form_email_off: number;
+      confirm_email_off: number;
+    }>();
+  return row
+    ? {
+        name: row.name,
+        emailOff: row.form_email_off === 1,
+        confirmOff: row.confirm_email_off === 1,
+      }
+    : null;
 }
 
 /** A file name for an export: the project's name, made safe. */
@@ -232,7 +254,7 @@ export async function handleSiteForms(
     const result = await db
       .prepare(
         `SELECT id, form, data, slot, status, created_at, refunded_at,
-                refund_failed_at
+                refund_failed_at, canceled_at
            FROM form_submissions
           WHERE project_id = ?1 AND (?2 IS NULL OR form = ?2)
             AND status <> '${UNPAID_STATUS}'
@@ -261,6 +283,7 @@ export async function handleSiteForms(
     const body: unknown = await request.json().catch(() => null);
     const asked = (body ?? {}) as {
       email?: unknown;
+      confirmations?: unknown;
       id?: unknown;
       status?: unknown;
     };
@@ -423,6 +446,20 @@ export async function handleSiteForms(
         ...(refund ? { refunded: true } : {}),
       });
     }
+    if (asked.confirmations !== undefined) {
+      const { confirmations } = asked;
+      if (typeof confirmations !== 'boolean') {
+        return json({ error: '"confirmations" must be true or false.' }, 400);
+      }
+      await db
+        .prepare(
+          `UPDATE projects SET confirm_email_off = ?3
+            WHERE id = ?1 AND user_id = ?2`,
+        )
+        .bind(projectId, userId, confirmations ? 0 : 1)
+        .run();
+      return json({ confirmations });
+    }
     const email = asked.email;
     if (typeof email !== 'boolean') {
       return json({ error: '"email" must be true or false.' }, 400);
@@ -483,7 +520,7 @@ export async function handleSiteForms(
   const page = await db
     .prepare(
       `SELECT id, form, data, slot, status, created_at, refunded_at,
-                refund_failed_at
+                refund_failed_at, canceled_at
            FROM form_submissions
         WHERE project_id = ?1 AND (?2 IS NULL OR form = ?2)
           AND status <> '${UNPAID_STATUS}'
@@ -506,6 +543,7 @@ export async function handleSiteForms(
   const last = shown.at(-1);
   return json({
     email: !project.emailOff,
+    confirmations: !project.confirmOff,
     forms: (forms.results ?? []).map((row) => ({
       name: row.form,
       count: Number(row.count),
@@ -523,6 +561,22 @@ interface WaitingRow extends SubmissionRow {
   form_email_off: number | null;
 }
 
+/** What an email is about: responses, sign-ups given back (D328), or both. */
+function newsOf(rows: readonly StoredSubmission[]): string {
+  const canceled = rows.filter((row) => row.canceledAt).length;
+  const added = rows.length - canceled;
+  const parts = [
+    ...(added > 0
+      ? [added === 1 ? 'A new response' : `${added} new responses`]
+      : []),
+    ...(canceled > 0
+      ? [canceled === 1 ? 'a cancellation' : `${canceled} cancellations`]
+      : []),
+  ];
+  const text = parts.join(' and ');
+  return `${text[0]!.toUpperCase()}${text.slice(1)}`;
+}
+
 /** The email's text: what came in, with each response's fields. */
 export function formEmailText(
   projectName: string,
@@ -536,13 +590,15 @@ export function formEmailText(
         `${name}: ${Array.isArray(value) ? value.join(', ') : value}`,
     );
     return [
-      `${row.form}, ${row.createdAt.replace('T', ' ').slice(0, 16)} UTC`,
+      row.canceledAt
+        ? `Canceled: ${row.form}, ${row.canceledAt.replace('T', ' ').slice(0, 16)} UTC`
+        : `${row.form}, ${row.createdAt.replace('T', ' ').slice(0, 16)} UTC`,
       ...fields,
     ].join('\n');
   });
   const more = rows.length - listed.length;
   return [
-    `${rows.length === 1 ? 'A new response' : `${rows.length} new responses`} on ${projectName}.`,
+    `${newsOf(rows)} on ${projectName}.`,
     '',
     blocks.join('\n\n'),
     ...(more > 0 ? ['', `And ${more} more.`] : []),
@@ -553,16 +609,11 @@ export function formEmailText(
   ].join('\n');
 }
 
-const EMAIL_ADDRESS =
-  /^[^\s@<>()",;]{1,64}@[^\s@<>()",;]{1,255}\.[^\s@<>()",;]{2,}$/;
-
 /** A reply goes to the visitor, where exactly one response gave an email. */
 function replyTo(rows: readonly StoredSubmission[]): string | undefined {
   if (rows.length !== 1) return undefined;
   const value = rows[0]!.data.email;
-  return typeof value === 'string' && EMAIL_ADDRESS.test(value)
-    ? value
-    : undefined;
+  return isEmailAddress(value) ? value : undefined;
 }
 
 /** Holds rows back from the sweep until `after`, once their email failed. */
@@ -626,6 +677,7 @@ export async function sendFormEmails(
   const waiting = await db
     .prepare(
       `SELECT f.id, f.project_id, f.form, f.data, f.slot, f.created_at,
+              f.canceled_at,
               p.user_id, p.name, p.form_email_off
          FROM form_submissions AS f
          LEFT JOIN projects AS p ON p.id = f.project_id
@@ -646,7 +698,9 @@ export async function sendFormEmails(
   let emails = 0;
   for (const [projectId, rows] of byProject) {
     const fresh = rows.filter(
-      (row) => now.getTime() - Date.parse(row.created_at) < EMAIL_WINDOW_MS,
+      (row) =>
+        now.getTime() - Date.parse(row.canceled_at ?? row.created_at) <
+        EMAIL_WINDOW_MS,
     );
     const owner = rows[0]!;
     const stale = rows.filter((row) => !fresh.includes(row));
@@ -702,8 +756,8 @@ export async function sendFormEmails(
           to: user.email,
           subject:
             submissions.length === 1
-              ? `New response on ${name}: ${submissions[0]!.form}`
-              : `${submissions.length} new responses on ${name}`,
+              ? `${submissions[0]!.canceledAt ? 'Cancellation' : 'New response'} on ${name}: ${submissions[0]!.form}`
+              : `${newsOf(submissions)} on ${name}`,
           text: formEmailText(name, submissions, inbox),
           ...(reply ? { reply_to: reply } : {}),
         }),

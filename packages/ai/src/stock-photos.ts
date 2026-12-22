@@ -93,6 +93,14 @@ const PAGE_WORDS = new Set([
   'registry',
 ]);
 
+/**
+ * The thing asked for rather than its subject, as a phrase: "sheet" alone
+ * can be a subject (sheet music), but "a sign-up sheet for our park
+ * cleanup" searched as "sign-up sheet park" found two people holding a
+ * bedsheet in a park.
+ */
+const SIGN_UP_PHRASE = /\bsign[- ]?ups?(?:[- ](?:sheet|form|page|list)s?)?\b/gi;
+
 /** How many words a query is made of. */
 const QUERY_WORDS = 3;
 
@@ -113,7 +121,7 @@ export function stockPhotoQuery(prompt: string): string | null {
   const words: string[] = [];
   const pattern = /[A-Za-z][A-Za-z'-]*|[.!?]+/g;
   let sentenceStart = true;
-  const text = prompt.slice(0, 600);
+  const text = prompt.slice(0, 600).replace(SIGN_UP_PHRASE, 'page');
   for (const match of text.matchAll(pattern)) {
     const token = match[0];
     if (/^[.!?]+$/.test(token)) {

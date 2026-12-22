@@ -55,6 +55,23 @@ export function clerkModeFor(named: string | undefined): boolean {
  */
 export const SIGN_UP_PATH = '/sign-up';
 
+/** Where the sign-up form's "Sign in" goes when it stands in for `/` (D328). */
+export const SIGN_IN_PATH = '/sign-in';
+
+/**
+ * Which form a signed-out visitor sees. The path decides, except at the
+ * root: somebody who arrives there with something waiting to be built came
+ * from "Start yours" or a prompt on vibld.com, and most likely has no
+ * account yet, so that is the sign-up form (D328).
+ */
+export function showsSignUp(pathname: string, waiting: boolean): boolean {
+  if (isSignUpPath(pathname)) return true;
+  if (pathname === SIGN_IN_PATH || pathname.startsWith(`${SIGN_IN_PATH}/`)) {
+    return false;
+  }
+  return waiting;
+}
+
 /**
  * Whether this path shows the sign-up form. Anything below it counts too,
  * because Clerk may carry the form's own steps in the path.

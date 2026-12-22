@@ -360,6 +360,7 @@ import {
   handleSiteForms,
   sendFormEmails,
 } from './site-forms.ts';
+import { sendSignupConfirmations } from './signup-confirmations.ts';
 import type { RefundOutcome, RefundState } from './site-forms.ts';
 
 /** `wrangler.jsonc`'s second Cron Trigger: the custom domain plan check. */
@@ -3658,6 +3659,18 @@ export default {
               }
             },
             (error: unknown) => console.error('form emails failed', error),
+          )
+          .then(() => sendSignupConfirmations(env))
+          .then(
+            (result) => {
+              if (result.sent + result.failed > 0) {
+                console.log(
+                  JSON.stringify({ event: 'signup_confirmations', ...result }),
+                );
+              }
+            },
+            (error: unknown) =>
+              console.error('signup confirmations failed', error),
           ),
       );
       return;

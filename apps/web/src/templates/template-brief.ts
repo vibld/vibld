@@ -104,6 +104,25 @@ export function captureTemplateBrief(
   return found;
 }
 
+/**
+ * What is waiting to be built, without taking it: a template's design, a
+ * prompt typed on vibld.com, or nothing. The sign-in page reads it to know
+ * that whoever is there came to start something (D328).
+ */
+export function waitingBrief(
+  storage: BriefStorage | null,
+): 'design' | 'request' | null {
+  try {
+    const raw = storage?.getItem(TEMPLATE_BRIEF_KEY);
+    if (!raw) return null;
+    const { template, brief } = JSON.parse(raw) as Partial<TemplateBrief>;
+    if (typeof brief !== 'string' || brief.length === 0) return null;
+    return typeof template === 'string' ? 'design' : 'request';
+  } catch {
+    return null;
+  }
+}
+
 /** The kept brief, removed as it is taken, so the composer fills once. */
 export function takeTemplateBrief(
   storage: BriefStorage | null,

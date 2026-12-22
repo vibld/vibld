@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { describe, it } from 'node:test';
+import { after, before, describe, it } from 'node:test';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
@@ -7,6 +7,8 @@ import { SHOWCASE_PROMPTS } from '@vibld/ai/showcase';
 import type { StylePresetId } from '@vibld/ai/style-presets';
 import type { BuilderState } from '../src/generation/session.ts';
 import type { PlanMode } from '../src/generation/plan-builder.ts';
+import { TEMPLATE_BRIEF_KEY } from '../src/templates/template-brief.ts';
+import { splitDesign } from '../src/templates/design-request.ts';
 import { PromptPanel } from '../src/components/PromptPanel.tsx';
 import type { PromptPanelProps } from '../src/components/PromptPanel.tsx';
 import { DEFAULT_LIMITS } from '../worker/request-guard.ts';
@@ -664,6 +666,17 @@ describe('what a build is expected to cost (Chris, 2026-10-05)', () => {
  * sheet, with everything else one click away, until there is a project.
  */
 describe('PromptPanel on the organizer front door', () => {
+  // The composer reads the kept brief from the page's own storage.
+  before(() => {
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: window.localStorage,
+      configurable: true,
+    });
+  });
+  after(() => {
+    Reflect.deleteProperty(globalThis, 'localStorage');
+  });
+
   it('asks what is being organized and offers sign-up sheet examples', async () => {
     const view = await mount(builder(), { organizer: true });
     assert.match(view.text(), /What are you organizing\?/);
@@ -727,6 +740,93 @@ describe('PromptPanel on the organizer front door', () => {
       ['A potluck sign-up for our block party'],
     );
     view.unmount();
+  });
+
+  it('reads the facts again when the message changes, and keeps edited ones (D328)', async () => {
+    const view = await mount(builder(), { organizer: true });
+    const fields = () =>
+      [
+        ...view.container.querySelectorAll<HTMLInputElement>(
+          '.prompt__facts input',
+        ),
+      ].map((field) => field.value);
+    await view.type('Cleanup on April 18 at Linden Park');
+    await view.send();
+    assert.deepEqual(fields(), ['April 18', 'Linden Park', '', '']);
+    await view.set(
+      view.container.querySelectorAll<HTMLInputElement>(
+        '.prompt__facts input',
+      )[1]!,
+      'Miller Park',
+    );
+    await view.type('Cleanup on March 13 at Linden Park');
+    assert.deepEqual(fields(), ['March 13', 'Miller Park', '', '']);
+    view.unmount();
+  });
+
+  it("carries a template's brief beside the message, never as the person's words (D328)", async () => {
+    const brief =
+      '## Linden Creek\nSaturday, April 18 at Linden Creek Park. Three shifts of 12 people.';
+    globalThis.localStorage.setItem(
+      TEMPLATE_BRIEF_KEY,
+      JSON.stringify({ template: 'linden-creek-cleanup', brief, screens: [] }),
+    );
+    const view = await mount(builder(), { organizer: true });
+    assert.equal(view.prompt().value, '');
+    assert.match(view.text(), /Starting from Linden Creek Cleanup/);
+    await view.type('Our park cleanup on March 13');
+    await view.send();
+    assert.deepEqual(
+      [
+        ...view.container.querySelectorAll<HTMLInputElement>(
+          '.prompt__facts input',
+        ),
+      ].map((field) => field.value),
+      ['March 13', '', '', ''],
+      'the sample event is not offered as a fact',
+    );
+    await view.send();
+    const sent = view.sent[0]!.prompt;
+    assert.match(sent, /^Our park cleanup on March 13\n\nUse these facts/);
+    assert.match(sent, /in the design are samples/);
+    assert.ok(sent.endsWith(brief));
+    assert.deepEqual(splitDesign(sent), {
+      words:
+        'Our park cleanup on March 13\n\nUse these facts exactly as given:\n- When: March 13',
+      name: 'Linden Creek Cleanup',
+    });
+    view.unmount();
+  });
+
+  it('puts the brief in the box to edit, or drops it (D328)', async () => {
+    const keep = () =>
+      globalThis.localStorage.setItem(
+        TEMPLATE_BRIEF_KEY,
+        JSON.stringify({ template: 'loanlight', brief: 'Build it.' }),
+      );
+    keep();
+    const edited = await mount(builder(), { organizer: true });
+    await edited.press(/Edit its brief/);
+    assert.equal(edited.prompt().value, 'Build it.');
+    assert.doesNotMatch(edited.text(), /Starting from/);
+    edited.unmount();
+    keep();
+    const open = await mount(builder({ transcript: TURN }), {
+      organizer: true,
+      resetLabel: 'New project',
+    });
+    assert.match(
+      open.text(),
+      /Loanlight will change this project.*choose New project first/,
+    );
+    open.unmount();
+    keep();
+    const removed = await mount(builder(), { organizer: true });
+    assert.equal(removed.button(/^Continue$/)?.disabled, false);
+    await removed.press(/^Remove$/);
+    assert.equal(removed.prompt().value, '');
+    assert.equal(removed.button(/^Generate$|^Continue$/)?.disabled, true);
+    removed.unmount();
   });
 
   it('asks for no facts outside the organizer front door', async () => {

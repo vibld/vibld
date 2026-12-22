@@ -1,4 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
+import {
+  DEFAULT_PROJECT_NAME,
+  MAX_SLUG_CHARS,
+  slugAsTyped,
+  slugFrom,
+  slugProblem,
+  suggestedSlug,
+} from '@vibld/core';
 import type { ProjectFile, ProjectSnapshot } from '@vibld/core';
 import {
   publishProject,
@@ -159,11 +167,14 @@ function restingFrom(decision: Decision): PublishState {
 export function PublishButton({
   snapshot,
   projectId = null,
+  projectName = null,
   site = null,
   onPublished,
 }: {
   snapshot: ProjectSnapshot;
   projectId?: string | null;
+  /** What the project is called, to suggest a web address from (D328). */
+  projectName?: string | null;
   site?: ProjectSite | null;
   /** The site's address after each publish here, for the menu around it. */
   onPublished?: (url: string) => void;
@@ -176,7 +187,14 @@ export function PublishButton({
     // must not be told again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [publishedUrl]);
-  const [slugInput, setSlugInput] = useState('');
+  // Null until somebody types: the address suggested from the project's name
+  // follows the name until then.
+  const [typedSlug, setTypedSlug] = useState<string | null>(null);
+  const slugInput =
+    typedSlug ??
+    (projectName && projectName !== DEFAULT_PROJECT_NAME
+      ? suggestedSlug(projectName)
+      : '');
   const publishes = useRef(createStatusGate());
   /** Moves on after each publish here, so an open history shows it. */
   const [published, setPublished] = useState(0);
@@ -261,9 +279,11 @@ export function PublishButton({
 
   /** First press: raise the decision. Nothing has left the browser yet. */
   function askToPublish() {
-    const slug = knownSlug ?? slugInput.trim();
-    if (slug === '') {
-      setState({ phase: 'failed', error: 'Choose a slug to publish under.' });
+    const slug = knownSlug ?? slugFrom(slugInput);
+    // Checked here by the server's own rule, before anything is built.
+    const problem = knownSlug === undefined ? slugProblem(slug) : null;
+    if (problem) {
+      setState({ phase: 'failed', error: problem });
       return;
     }
     setState({
@@ -517,16 +537,21 @@ export function PublishButton({
   return (
     <div className="publish-button">
       {!knownSlug ? (
-        <input
-          type="text"
-          className="publish-button__slug"
-          placeholder="your-project-name"
-          pattern="[a-z0-9][a-z0-9-]{0,61}[a-z0-9]?"
-          aria-label="Slug to publish under"
-          value={slugInput}
-          disabled={busy}
-          onChange={(event) => setSlugInput(event.target.value)}
-        />
+        <label className="publish-button__address">
+          Web address
+          <input
+            type="text"
+            className="publish-button__slug"
+            placeholder="creek-cleanup"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            maxLength={MAX_SLUG_CHARS}
+            value={slugInput}
+            disabled={busy}
+            onChange={(event) => setTypedSlug(slugAsTyped(event.target.value))}
+          />
+        </label>
       ) : null}
       <button
         type="button"

@@ -154,6 +154,13 @@ body {
   background: var(--bg);
 }
 
+.auth-gate__waiting {
+  max-width: 26rem;
+  margin: 0;
+  text-align: center;
+  color: var(--text-muted);
+}
+
 .auth-gate__brand {
   display: flex;
   align-items: center;
@@ -1319,6 +1326,14 @@ body {
   margin-top: 0.4rem;
 }
 
+.publish-button__address {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
 .publish-button__slug {
   font: inherit;
   font-size: 0.75rem;
@@ -2240,6 +2255,26 @@ body {
 }
 
 /* The facts asked for before an organizer's first build (D325). */
+.prompt__design {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+  padding: 0.6rem 0.85rem;
+  border: 1px solid var(--edge);
+  border-radius: var(--radius);
+  background: var(--surface-0);
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+.prompt__design span {
+  flex: 1 1 100%;
+}
+
+.prompt__design strong {
+  color: var(--text);
+}
+
 .prompt__facts {
   display: grid;
   gap: 0.6rem;
@@ -2983,6 +3018,22 @@ a.projectlist__name:hover {
   box-shadow: var(--shadow);
 }
 
+/* On a phone the two buttons sit mid-bar, so a panel hung from either ran
+ * off the side of the screen. There it spans the header instead (D328). */
+@media (max-width: 40rem) {
+  .projectbar__share,
+  .projectbar__ship {
+    position: static;
+  }
+
+  .projectbar__sharepanel,
+  .projectbar__shippanel {
+    left: 1rem;
+    right: 1rem;
+    width: auto;
+  }
+}
+
 .ship__section {
   display: flex;
   flex-direction: column;
@@ -3601,6 +3652,59 @@ a.projectlist__name:hover {
   flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
+}
+
+.roster {
+  display: grid;
+  gap: 0.9rem;
+  justify-items: start;
+}
+
+.roster__group h3 {
+  margin: 0 0 0.35rem;
+  font-size: var(--text-sm);
+}
+
+.roster__group h3 span {
+  margin-left: 0.4rem;
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
+.roster__group ol {
+  margin: 0;
+  padding-left: 1.5rem;
+}
+
+.roster__group li {
+  overflow-wrap: anywhere;
+}
+
+.roster-print {
+  display: none;
+}
+
+/* With a roster open, the page prints as the roster alone (D328). */
+@media print {
+  body:has(> .roster-print) > :not(.roster-print) {
+    display: none;
+  }
+
+  .roster-print {
+    display: block;
+    color: #000000;
+    background: #ffffff;
+  }
+
+  .roster-print .roster__group {
+    break-inside: avoid;
+    margin-bottom: 1.25rem;
+  }
+
+  .roster-print .roster__group h3 span,
+  .roster-print .pane-note {
+    color: #000000;
+  }
 }
 
 .forms-inbox__list {

@@ -6,15 +6,18 @@ import {
   UserButton,
   useAuth,
 } from '@clerk/react';
+import { useState } from 'react';
 import type { ReactNode } from 'react';
 import {
   PUBLISHABLE_KEY,
+  SIGN_IN_PATH,
   SIGN_UP_PATH,
   clerkConfigured,
-  isSignUpPath,
+  showsSignUp,
 } from './clerk-token.ts';
 import { usePathname } from '../admin/use-pathname.ts';
 import { Mark, WORDMARK } from '../components/Mark.tsx';
+import { briefStorage, waitingBrief } from '../templates/template-brief.ts';
 import { ACCESS_SIGN_OUT_PATH, AUTH_MODE } from './mode.ts';
 import {
   OwnerGate,
@@ -79,7 +82,8 @@ function SignInLanding() {
   // sign-up form (`SITE.signUpUrl` in apps/marketing). The builder is
   // unreachable signed out either way; which form shows is the only thing
   // the path decides.
-  const signingUp = isSignUpPath(usePathname());
+  const [waiting] = useState(() => waitingBrief(briefStorage()));
+  const signingUp = showsSignUp(usePathname(), waiting !== null);
   return (
     <div className="auth-gate">
       <div className="auth-gate__brand">
@@ -91,8 +95,18 @@ function SignInLanding() {
           <p className="shell__tagline">Vibe. Build. Ship.</p>
         </div>
       </div>
+      {waiting ? (
+        <p className="auth-gate__waiting">
+          {waiting === 'design'
+            ? 'Your design is ready to make your own.'
+            : 'Your request is saved and ready to build.'}{' '}
+          {signingUp
+            ? 'Create a free account to continue.'
+            : 'Sign in to continue.'}
+        </p>
+      ) : null}
       {signingUp ? (
-        <SignUp signInUrl="/" />
+        <SignUp signInUrl={waiting ? SIGN_IN_PATH : '/'} />
       ) : (
         <SignIn signUpUrl={SIGN_UP_PATH} />
       )}

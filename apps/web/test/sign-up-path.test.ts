@@ -3,7 +3,11 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
-import { SIGN_UP_PATH, isSignUpPath } from '../src/auth/clerk-token.ts';
+import {
+  SIGN_UP_PATH,
+  isSignUpPath,
+  showsSignUp,
+} from '../src/auth/clerk-token.ts';
 
 /**
  * The sign-up form's own address (open beta, 2026-09-27).
@@ -31,13 +35,22 @@ describe('the sign-up path', () => {
     assert.equal(isSignUpPath('/admin'), false);
   });
 
+  it('stands in for the root when something is waiting to be built (D328)', () => {
+    assert.equal(showsSignUp('/', false), false);
+    assert.equal(showsSignUp('/', true), true);
+    assert.equal(showsSignUp('/sign-up', false), true);
+    // Its own "Sign in" link has somewhere to go that is not itself.
+    assert.equal(showsSignUp('/sign-in', true), false);
+    assert.equal(showsSignUp('/sign-in/factor-one', true), false);
+  });
+
   it('is what the signed-out shell switches on, and what Clerk links to', async () => {
     const source = await readFile(
       join(import.meta.dirname, '..', 'src', 'auth', 'clerk.tsx'),
       'utf8',
     );
     assert.match(source, /signUpUrl=\{SIGN_UP_PATH\}/);
-    assert.match(source, /isSignUpPath\(usePathname\(\)\)/);
+    assert.match(source, /showsSignUp\(usePathname\(\), waiting !== null\)/);
     assert.match(source, /<SignUp /);
   });
 });

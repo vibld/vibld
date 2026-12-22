@@ -118,6 +118,7 @@ export {
   TRANSCRIPT_STATUSES,
   UNSEEN_FAILURE,
   cleanProjectName,
+  projectNameFromSite,
   clipTranscriptTurn,
   copyName,
   remixName,
@@ -246,6 +247,15 @@ export {
 } from './payments.ts';
 export type { KeyKind, ProjectKey } from './project-keys.ts';
 export {
+  isPreviewShaped,
+  isValidSlug,
+  MAX_SLUG_CHARS,
+  slugAsTyped,
+  slugFrom,
+  slugProblem,
+  suggestedSlug,
+} from './site-slug.ts';
+export {
   afterSubmitPath,
   chooseSlot,
   FIELD_NAME_PATTERN,
@@ -258,6 +268,7 @@ export {
   HONEYPOT_FIELD,
   isOrderForm,
   isQuoteForm,
+  isEmailAddress,
   isSubmissionStatus,
   MAX_FIELD_VALUE_CHARS,
   MAX_FORM_BODY_BYTES,
@@ -280,6 +291,7 @@ export {
   submissionsCsv,
   UNPAID_STATUS,
   TURNSTILE_FIELD,
+  visitorEmail,
 } from './site-forms.ts';
 export type {
   FormConfig,

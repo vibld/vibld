@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
+import { DEFAULT_PROJECT_NAME } from '@vibld/core';
+
 import { isAdminArea } from '../admin/route.ts';
 import { navigate } from '../admin/use-pathname.ts';
 import type { BuilderSession, BuilderState } from '../generation/session.ts';
@@ -219,10 +221,18 @@ export function useProjects(
       // The name shown is kept unless this save carried one. A rename is
       // shown the moment it is typed and saved a second later, so a save
       // of something else that answers in between would otherwise put
-      // the old name back for that second.
+      // the old name back for that second. A project nobody has named takes
+      // the server's, which names it after its first build (D328).
       setCurrent((shown) =>
         shown?.id === id
-          ? { ...result.value, name: patch.name ?? shown.name }
+          ? {
+              ...result.value,
+              name:
+                patch.name ??
+                (shown.name === DEFAULT_PROJECT_NAME
+                  ? result.value.name
+                  : shown.name),
+            }
           : shown,
       );
       return 'saved';

@@ -155,6 +155,7 @@ export function ShipMenu({
                 key={`${project?.id ?? 'local'}:${movedHere?.site.slug ?? ''}`}
                 snapshot={snapshot}
                 projectId={project?.id ?? null}
+                projectName={project?.name ?? null}
                 site={site}
                 onPublished={(url) =>
                   project && setPublished({ projectId: project.id, url })

@@ -971,6 +971,8 @@ export interface FormSubmissionView {
   refunded?: boolean;
   /** A refund Stripe accepted and then failed; the visitor was charged. */
   refundFailed?: boolean;
+  /** When the visitor gave their place back (D328). */
+  canceledAt?: string;
 }
 
 /** A form, by how many responses it has and when the latest came. */
@@ -982,6 +984,8 @@ export interface FormSummaryView {
 
 export interface FormsInboxView {
   email: boolean;
+  /** Whether visitors who sign up are sent a confirmation (D328). */
+  confirmations: boolean;
   forms: FormSummaryView[];
   submissions: FormSubmissionView[];
   next: string | null;
@@ -1029,6 +1033,7 @@ export async function fetchFormsInbox(
     ok: true,
     value: {
       email: body.email !== false,
+      confirmations: body.confirmations !== false,
       forms: (body.forms as FormSummaryView[]).filter(
         (form) => typeof form?.name === 'string',
       ),
@@ -1057,6 +1062,42 @@ export async function saveFormEmail(
   if (!result.ok) return result;
   const saved = (result.value as { email?: unknown }).email;
   return typeof saved === 'boolean' ? { ok: true, value: saved } : MALFORMED;
+}
+
+/** Switch the confirmation to visitors who sign up on or off (D328). */
+export async function saveConfirmations(
+  id: string,
+  confirmations: boolean,
+  deps: ClientDeps = {},
+): Promise<ProjectResult<boolean>> {
+  const result = await call(
+    `/api/projects/${encodeURIComponent(id)}/forms`,
+    { method: 'PATCH', body: { confirmations } },
+    deps,
+  );
+  if (!result.ok) return result;
+  const saved = (result.value as { confirmations?: unknown }).confirmations;
+  return typeof saved === 'boolean' ? { ok: true, value: saved } : MALFORMED;
+}
+
+/** Every response to one form, oldest first, for its roster (D328). */
+export async function fetchRoster(
+  id: string,
+  form: string,
+  deps: ClientDeps = {},
+): Promise<ProjectResult<FormSubmissionView[]>> {
+  const result = await exportFormResponses(id, 'json', form, deps);
+  if (!result.ok) return result;
+  try {
+    const body = JSON.parse(await result.value.blob.text()) as {
+      responses?: unknown;
+    };
+    return Array.isArray(body.responses)
+      ? { ok: true, value: body.responses.filter(isSubmissionView) }
+      : MALFORMED;
+  } catch {
+    return MALFORMED;
+  }
 }
 
 /** Mark a quote request new, quoted, won or lost (D304). */

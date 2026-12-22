@@ -18,7 +18,12 @@
  * promote the same base revision can both attempt it; at most one succeeds.
  */
 
-import { isRunStop, stopIsRecordable } from '@vibld/core';
+import {
+  DEFAULT_PROJECT_NAME,
+  isRunStop,
+  projectNameFromSite,
+  stopIsRecordable,
+} from '@vibld/core';
 import type {
   GenerationStageRecord,
   GenerationStore,
@@ -630,8 +635,31 @@ export class D1GenerationStore implements GenerationStore {
       )
       .bind(snapshot.revision, now, runId)
       .run();
+    await this.#nameProject(projectId, snapshot);
 
     return { promoted: true, current: snapshot };
+  }
+
+  /**
+   * Names a project nobody has named after the site just built in it
+   * (D328), so a list of projects is not a list of "Untitled project". A
+   * name anybody chose is never replaced, and a failure here is not the
+   * build's.
+   */
+  async #nameProject(
+    projectId: string,
+    snapshot: ProjectSnapshot,
+  ): Promise<void> {
+    const name = projectNameFromSite(snapshot.files);
+    if (!name) return;
+    try {
+      await this.#db
+        .prepare(`UPDATE projects SET name = ?2 WHERE id = ?1 AND name = ?3`)
+        .bind(projectId, name, DEFAULT_PROJECT_NAME)
+        .run();
+    } catch (error) {
+      console.error('project could not be named', projectId, error);
+    }
   }
 
   /**

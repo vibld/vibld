@@ -452,7 +452,11 @@ export function Workspace({
 
         {activeTab === 'forms' ? (
           // Responses to the published site's forms (D281).
-          <FormsPanel key={projectId ?? 'none'} projectId={projectId} />
+          <FormsPanel
+            key={projectId ?? 'none'}
+            projectId={projectId}
+            snapshot={state.acceptedSnapshot}
+          />
         ) : activeTab === 'payments' ? (
           // Visitor payments on the published site (D282).
           <PaymentsPanel

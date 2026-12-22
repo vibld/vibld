@@ -26,6 +26,10 @@
  * `GET /__vibld/forms/<name>/slots` answers how many of each are left. A
  * gift list is the same thing with a limit of one per gift.
  *
+ * Somebody who takes a place and gives an email address is sent a
+ * confirmation with a link to `/__vibld/forms/<name>/cancel` (D328), which
+ * gives the place back.
+ *
  * Pure: the Workers do the storing and the sending.
  */
 
@@ -76,7 +80,9 @@ export const FORM_TURNSTILE_ACTION = 'vibld-form';
 export const SUBMITTED_PARAM = 'submitted';
 
 export type FormRoute =
-  { kind: 'submit'; form: string } | { kind: 'slots'; form: string };
+  | { kind: 'submit'; form: string }
+  | { kind: 'slots'; form: string }
+  | { kind: 'cancel'; form: string };
 
 /** Which form route a path is, or null for any other path. */
 export function formRoute(pathname: string): FormRoute | null {
@@ -86,6 +92,7 @@ export function formRoute(pathname: string): FormRoute | null {
   if (!form || !FORM_NAME_PATTERN.test(form) || more.length > 0) return null;
   if (tail === undefined) return { kind: 'submit', form };
   if (tail === 'slots') return { kind: 'slots', form };
+  if (tail === 'cancel') return { kind: 'cancel', form };
   return null;
 }
 
@@ -262,6 +269,25 @@ export function readSubmission(
   };
 }
 
+const EMAIL_ADDRESS =
+  /^[^\s@<>()",;]{1,64}@[^\s@<>()",;]{1,255}\.[^\s@<>()",;]{2,}$/;
+
+export function isEmailAddress(value: unknown): value is string {
+  return typeof value === 'string' && EMAIL_ADDRESS.test(value);
+}
+
+/**
+ * The address a visitor gave, for the confirmation of a sign-up (D328): the
+ * field named `email`, or the first whose name says it is one.
+ */
+export function visitorEmail(data: SubmissionData): string | null {
+  if (isEmailAddress(data.email)) return data.email;
+  for (const [name, value] of Object.entries(data)) {
+    if (/e-?mail/i.test(name) && isEmailAddress(value)) return value;
+  }
+  return null;
+}
+
 export type SlotChoice =
   { ok: true; slot: SlotOption } | { ok: false; error: string };
 
@@ -397,6 +423,8 @@ export interface StoredSubmission {
   refunded?: boolean;
   /** A refund Stripe accepted for this order and then failed (D317). */
   refundFailed?: boolean;
+  /** When the visitor gave their place back (D328). */
+  canceledAt?: string;
 }
 
 /**
@@ -411,8 +439,9 @@ function csvCell(value: string): string {
 
 /**
  * Responses as CSV: when, which form, the status where a quote form or
- * the order form is among them (D304, D302), then one column per field in the order the fields
- * first appear. Repeated values are joined with "; ".
+ * the order form is among them (D304, D302), when a visitor canceled where
+ * one did (D328), then one column per field in the order the fields first
+ * appear. Repeated values are joined with "; ".
  */
 export function submissionsCsv(rows: readonly StoredSubmission[]): string {
   const fields: string[] = [];
@@ -426,10 +455,12 @@ export function submissionsCsv(rows: readonly StoredSubmission[]): string {
     }
   }
   const quotes = rows.some((row) => statusesFor(row.form).length > 0);
+  const canceled = rows.some((row) => row.canceledAt);
   const header = [
     'submitted_at',
     'form',
     ...(quotes ? ['status'] : []),
+    ...(canceled ? ['canceled_at'] : []),
     ...fields,
   ]
     .map(csvCell)
@@ -439,6 +470,7 @@ export function submissionsCsv(rows: readonly StoredSubmission[]): string {
       row.createdAt,
       row.form,
       ...(quotes ? [row.status] : []),
+      ...(canceled ? [row.canceledAt ?? ''] : []),
       ...fields.map((name) => {
         const value = row.data[name];
         if (value === undefined) return '';

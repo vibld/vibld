@@ -14,6 +14,9 @@
  * Turnstile only under the publish domain, because a widget names the
  * hostnames it may run on and an owner's own domain is not one of them.
  * There the honeypot and the rate limit stand alone.
+ *
+ * A place on a sign-up sheet can be given back (D328) with the secret in
+ * the confirmation apps/web emails (`signup-confirmations.ts`).
  */
 
 import {
@@ -29,8 +32,9 @@ import {
   rateLimitAddress,
   readSubmission,
   STORED_SUBMISSION_SQL,
+  visitorEmail,
 } from '@vibld/core';
-import type { FormRoute, FormsConfig } from '@vibld/core';
+import type { FormRoute, FormsConfig, SubmissionData } from '@vibld/core';
 import type { PublishD1Database } from './types.ts';
 
 export interface FormsEnv {
@@ -57,6 +61,7 @@ export interface FormsDeps {
   fetch?: typeof fetch;
   now?: () => Date;
   newId?: () => string;
+  newToken?: () => string;
 }
 
 const NO_STORE = { 'cache-control': 'no-store' };
@@ -78,13 +83,33 @@ function escapeHtml(text: string): string {
   );
 }
 
-/** A plain post's error page: the reason, and the way back. */
-function errorPage(message: string, status: number): Response {
-  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Not sent</title></head><body style="font:16px/1.5 system-ui,sans-serif;max-width:36rem;margin:4rem auto;padding:0 1rem"><h1 style="font-size:1.4rem">Your response was not sent</h1><p>${escapeHtml(message)}</p><p><a href="javascript:history.back()">Go back</a> and try again.</p></body></html>`;
+/** A page of vibld's own on the site: a heading, and what `body` holds. */
+function page(
+  title: string,
+  heading: string,
+  body: string,
+  status: number,
+  headers: Record<string, string> = {},
+): Response {
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${escapeHtml(title)}</title></head><body style="font:16px/1.5 system-ui,sans-serif;max-width:36rem;margin:4rem auto;padding:0 1rem"><h1 style="font-size:1.4rem">${escapeHtml(heading)}</h1>${body}</body></html>`;
   return new Response(html, {
     status,
-    headers: { 'content-type': 'text/html; charset=utf-8', ...NO_STORE },
+    headers: {
+      'content-type': 'text/html; charset=utf-8',
+      ...NO_STORE,
+      ...headers,
+    },
   });
+}
+
+/** A plain post's error page: the reason, and the way back. */
+function errorPage(message: string, status: number): Response {
+  return page(
+    'Not sent',
+    'Your response was not sent',
+    `<p>${escapeHtml(message)}</p><p><a href="javascript:history.back()">Go back</a> and try again.</p>`,
+    status,
+  );
 }
 
 /**
@@ -360,7 +385,120 @@ async function handleSubmit(
     }
     return fail('This site is not taking more responses right now.', 409);
   }
+  if (slot) await askToConfirm(env, id, read.data, url.origin, deps);
   return done(id);
+}
+
+/** 256 random bits, as the cancel link carries them. */
+function randomToken(): string {
+  return [...crypto.getRandomValues(new Uint8Array(32))]
+    .map((byte) => byte.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+/**
+ * Leaves a sign-up for apps/web to confirm by email (D328), where the
+ * visitor gave an address. After the response is kept and apart from it:
+ * the place is taken whether or not a confirmation can follow.
+ */
+async function askToConfirm(
+  env: FormsEnv,
+  id: string,
+  data: SubmissionData,
+  origin: string,
+  deps: FormsDeps,
+): Promise<void> {
+  const email = visitorEmail(data);
+  if (!email) return;
+  try {
+    await env.DB.prepare(
+      `UPDATE form_submissions
+          SET cancel_token = ?2, confirm_to = ?3, site_origin = ?4
+        WHERE id = ?1`,
+    )
+      .bind(id, (deps.newToken ?? randomToken)(), email.toLowerCase(), origin)
+      .run();
+  } catch (error) {
+    console.error('forms: confirmation not queued', id, error);
+  }
+}
+
+const CANCEL_TOKEN = /^[a-f0-9]{64}$/;
+
+/**
+ * Gives a place back (D328). The link in the email opens a page that asks,
+ * and only its button cancels, because mail scanners open every link.
+ *
+ * The response stays, marked and without its slot, so the place is free and
+ * the owner can still see who canceled; clearing `notified_at` puts it in
+ * the owner's next email. Reads nothing of the site, only the row the
+ * secret names, so the link still works once the address has been moved to
+ * another project (D238).
+ */
+export async function handleCancel(
+  request: Request,
+  env: FormsEnv,
+  form: string,
+  deps: FormsDeps = {},
+): Promise<Response> {
+  // The address holds the secret, so nothing linked from here is told it.
+  const headers = { 'referrer-policy': 'no-referrer' };
+  const home = '<p><a href="/">Go to the page</a></p>';
+  const method = request.method.toUpperCase();
+  if (method !== 'GET' && method !== 'HEAD' && method !== 'POST') {
+    return json({ error: 'Use GET or POST.' }, 405);
+  }
+  const url = new URL(request.url);
+  const token = url.searchParams.get('t') ?? '';
+  const row = CANCEL_TOKEN.test(token)
+    ? await env.DB.prepare(
+        `SELECT id, slot, canceled_at FROM form_submissions
+          WHERE cancel_token = ?1 AND form = ?2`,
+      )
+        .bind(token, form)
+        .first<{
+          id: string;
+          slot: string | null;
+          canceled_at: string | null;
+        }>()
+    : null;
+  if (!row) {
+    return page(
+      'Link not found',
+      'This link does not match a sign-up',
+      `<p>The organizer may have removed it already.</p>${home}`,
+      404,
+      headers,
+    );
+  }
+  const canceled = (): Response =>
+    page(
+      'Canceled',
+      'Your sign-up is canceled',
+      `<p>Your place is open for somebody else.</p>${home}`,
+      200,
+      headers,
+    );
+  if (row.canceled_at) return canceled();
+  if (method !== 'POST') {
+    return page(
+      'Cancel your sign-up',
+      'Cancel your sign-up?',
+      `<p>You are signed up for <strong>${escapeHtml(row.slot ?? 'a place')}</strong>. Canceling opens your place for somebody else.</p><form method="post"><button style="font:inherit;padding:.6rem 1.1rem;cursor:pointer">Cancel my sign-up</button></form><p><a href="/">Keep my place</a></p>`,
+      200,
+      headers,
+    );
+  }
+  const now = (deps.now?.() ?? new Date()).toISOString();
+  await env.DB.prepare(
+    `UPDATE form_submissions
+        SET canceled_at = ?2, slot = NULL, notified_at = NULL,
+            notify_after = NULL
+      WHERE id = ?1 AND canceled_at IS NULL`,
+  )
+    .bind(row.id, now)
+    .run();
+  return canceled();
 }
 
 /** A request for a form route on a site: a response, or a slots count. */
@@ -371,6 +509,9 @@ export async function handleForm(
   route: FormRoute,
   deps: FormsDeps = {},
 ): Promise<Response> {
+  if (route.kind === 'cancel') {
+    return handleCancel(request, env, route.form, deps);
+  }
   const method = request.method.toUpperCase();
   if (route.kind === 'slots') {
     if (method !== 'GET' && method !== 'HEAD') {

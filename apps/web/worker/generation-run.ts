@@ -2423,9 +2423,17 @@ export async function verifyAndRepair(
     // holds. Handing back the first attempt would put the reader's copy and
     // the accepted revision out of step, which is the other finding on this
     // round.
-    result: heldInstead
-      ? { ...outcome.result, accepted: heldInstead }
-      : outcome.result,
+    // The summary stays the first attempt's: it says what was built for the
+    // person, where a repair's says what it corrected ("Keep the existing
+    // page intact while fixing...").
+    result:
+      heldInstead || result.summary
+        ? {
+            ...outcome.result,
+            ...(result.summary ? { summary: result.summary } : {}),
+            ...(heldInstead ? { accepted: heldInstead } : {}),
+          }
+        : outcome.result,
   };
 }
 

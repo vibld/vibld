@@ -7,6 +7,7 @@ import {
   captureTemplateBrief,
   readTemplateBrief,
   takeTemplateBrief,
+  waitingBrief,
 } from '../src/templates/template-brief.ts';
 
 function memory() {
@@ -48,6 +49,25 @@ describe('a template brief from vibld.com (D106)', () => {
       'c',
       'd',
     ]);
+  });
+
+  it('says what is waiting without taking it (D328)', () => {
+    const storage = memory();
+    assert.equal(waitingBrief(storage), null);
+    storage.setItem(
+      TEMPLATE_BRIEF_KEY,
+      JSON.stringify({ template: 'loanlight', brief: 'Build it.' }),
+    );
+    assert.equal(waitingBrief(storage), 'design');
+    assert.equal(takeTemplateBrief(storage)?.brief, 'Build it.');
+    storage.setItem(
+      TEMPLATE_BRIEF_KEY,
+      JSON.stringify({ template: null, brief: 'A potluck' }),
+    );
+    assert.equal(waitingBrief(storage), 'request');
+    storage.setItem(TEMPLATE_BRIEF_KEY, 'not json');
+    assert.equal(waitingBrief(storage), null);
+    assert.equal(waitingBrief(null), null);
   });
 
   it('keeps the screens through sign-in', () => {

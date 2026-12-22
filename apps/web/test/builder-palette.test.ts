@@ -38,6 +38,7 @@ const STYLES = join(
  */
 const ALLOWED = new Map<string, string>([
   ['#ffffff', "a frame is a canvas for somebody else's document"],
+  ['#000000', 'a printed roster (D328) is ink on paper, whatever the theme'],
 ]);
 
 const LITERAL = /(#[0-9a-fA-F]{3,8}\b|\bhsl\([^)]*\)|\boklch\([^)]*\))/g;

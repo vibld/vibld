@@ -1349,6 +1349,30 @@ the project files, `competitors/god-of-prompt.md`.
   model page on 2026-12-19. The Fable family now opens on 5.2; a project
   that chose 5.1 keeps it.
 
+- **D328. Repair the sign-up sheet path, and add volunteer confirmations and
+  a roster (Chris, 2026-12-21: decision card D328, "Path plus confirmation
+  and roster").** From the UI, UX and QC review of 2026-12-21. The
+  confirmation and the roster are an exception to D318's feature freeze.
+  - A template opened from vibld.com is a starting design named beside the
+    message box, not text in it, and its sample event is never offered as a
+    fact.
+  - Someone who takes a place and gives an email address is sent what they
+    signed up for and a link that cancels it. On by default; the owner can
+    switch it off in the Forms tab. At most 5 a day to one address and 500 a
+    day per project. The email repeats nothing the visitor typed.
+  - The Forms tab shows a sign-up sheet as a roster: each shift, how many of
+    its places are filled and by whom, with a print view.
+  - The Ship menu fits a phone, a web address is suggested from the project
+    name and checked before the build, a project is named after its first
+    build, and someone arriving with a design or request sees sign-up first.
+  - A real build on 2026-12-22 (GPT-6 Luna, $0.04, about 9 minutes) showed
+    "12 places open" on each shift without writing the file that limits
+    them, and told visitors the form "is a demonstration". Both are now
+    design errors that buy a repair (`formFindings` in
+    `packages/ai/src/design-checks.ts`). The stock photo search leaves out
+    "sign-up sheet", which had found a bedsheet, and the conversation keeps
+    the summary of what was built rather than of what a repair corrected.
+
 ### End-to-end QC, 2026-12-14
 
 A QC pass over production and main at ef2939e found no 5xx anywhere and a

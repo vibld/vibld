@@ -352,6 +352,34 @@ export function cleanProjectName(value: unknown): string | null {
   return cleaned.length > 0 ? cleaned : null;
 }
 
+const ENTITIES: Record<string, string> = {
+  '&amp;': '&',
+  '&lt;': '<',
+  '&gt;': '>',
+  '&quot;': '"',
+  '&#39;': "'",
+  '&apos;': "'",
+  '&nbsp;': ' ',
+};
+
+/**
+ * What a project is called once it has been built and nobody has named it
+ * (D328): the built site's own title, without the tagline after a bar, dot
+ * or spaced dash. Null where the site has none worth using.
+ */
+export function projectNameFromSite(
+  files: readonly { path: string; content: string }[],
+): string | null {
+  const page = files.find((file) => file.path === 'index.html');
+  const title = /<title[^>]*>([^<]*)<\/title>/i.exec(page?.content ?? '')?.[1];
+  if (!title) return null;
+  const text = title.replace(
+    /&(?:amp|lt|gt|quot|#39|apos|nbsp);/g,
+    (entity) => ENTITIES[entity]!,
+  );
+  return cleanProjectName(text.split(/\s+[|·:\u2013\u2014-]\s+/)[0]);
+}
+
 /** What a duplicate is called: the original's name, marked as a copy. */
 export function copyName(name: string): string {
   const suffix = ' (copy)';

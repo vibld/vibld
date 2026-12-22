@@ -11,6 +11,7 @@ import {
   submissionsCsv,
   isQuoteForm,
   isSubmissionStatus,
+  visitorEmail,
 } from '../src/site-forms.ts';
 
 describe('form routes on a published site (D281)', () => {
@@ -269,5 +270,28 @@ describe('CSV export', () => {
       c: ['d'],
     });
     assert.deepEqual(parseSubmissionData('nope'), {});
+  });
+});
+
+describe('a visitor who signed up (D328)', () => {
+  it('has a page to cancel on', () => {
+    assert.deepEqual(formRoute('/__vibld/forms/volunteer/cancel'), {
+      kind: 'cancel',
+      form: 'volunteer',
+    });
+  });
+
+  it('is written to at the address they gave', () => {
+    assert.equal(
+      visitorEmail({ other_email: 'b@example.org', email: 'a@example.org' }),
+      'a@example.org',
+    );
+    assert.equal(
+      visitorEmail({ 'Your E-mail': 'b@example.org' }),
+      'b@example.org',
+    );
+    assert.equal(visitorEmail({ email: 'not one' }), null);
+    assert.equal(visitorEmail({ email: 'a@x.org, b@x.org' }), null);
+    assert.equal(visitorEmail({ note: 'a@example.org' }), null);
   });
 });

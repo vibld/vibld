@@ -437,4 +437,93 @@ describe('FormsPanel', () => {
     assert.equal(container.querySelector('select'), null);
     container.remove();
   });
+
+  it('shows a sign-up sheet as a roster, and switches confirmations (D328)', async () => {
+    const calls: { url: string; method: string; body?: unknown }[] = [];
+    const row = (id: string, slot: string | null, name: string, more = {}) => ({
+      id,
+      form: 'volunteer',
+      createdAt: '2026-10-27T11:00:00.000Z',
+      slot,
+      data: { full_name: name, shift: slot ?? '8 AM', phone: '555-0100' },
+      ...more,
+    });
+    const responses = [
+      row('a', '8 AM', 'Ada'),
+      row('b', '8 AM', 'Bo'),
+      row('c', null, 'Cy', { canceledAt: '2026-10-27T12:00:00.000Z' }),
+      row('d', 'Dawn', 'Dee'),
+    ];
+    globalThis.fetch = (async (
+      input: RequestInfo | URL,
+      init?: RequestInit,
+    ) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      calls.push({
+        url,
+        method,
+        ...(init?.body ? { body: JSON.parse(String(init.body)) } : {}),
+      });
+      if (method === 'PATCH') return reply({ confirmations: false });
+      if (url.includes('format=json')) return reply({ responses });
+      return reply({ ...INBOX, confirmations: true, submissions: responses });
+    }) as typeof fetch;
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    await act(async () => {
+      createRoot(container).render(
+        <FormsPanel
+          projectId="p1"
+          snapshot={{
+            revision: 'r1',
+            files: [
+              {
+                path: 'public/vibld.forms.json',
+                content: JSON.stringify({
+                  forms: {
+                    volunteer: {
+                      slots: {
+                        field: 'shift',
+                        options: { '8 AM': 12, '10 AM': 3 },
+                      },
+                    },
+                  },
+                }),
+              },
+            ],
+          }}
+        />,
+      );
+    });
+    assert.match(container.textContent ?? '', /Canceled by the visitor/);
+
+    const [, confirmations] = container.querySelectorAll<HTMLInputElement>(
+      'input[type="checkbox"]',
+    );
+    assert.equal(confirmations!.checked, true);
+    await act(async () => confirmations!.click());
+    assert.deepEqual(calls.at(-1)?.body, { confirmations: false });
+    assert.equal(confirmations!.checked, false);
+
+    const roster = [...container.querySelectorAll('button')].find(
+      (button) => button.textContent === 'Roster',
+    )!;
+    await act(async () => roster.click());
+    const text = container.querySelector('.roster')?.textContent ?? '';
+    assert.match(text, /8 AM 2 of 12 filled/);
+    assert.match(text, /10 AM 0 of 3 filledNobody yet/);
+    assert.match(text, /Dawn 1 signed up, no longer on the sheet/);
+    assert.match(text, /Ada 555-0100/);
+    assert.doesNotMatch(text, /Cy/);
+    // The printed copy sits outside the builder, so it can print alone.
+    assert.match(
+      document.querySelector('body > .roster-print')?.textContent ?? '',
+      /Roster: volunteer.*Ada/,
+    );
+    await act(async () => roster.click());
+    assert.equal(document.querySelector('.roster-print'), null);
+    container.remove();
+  });
 });

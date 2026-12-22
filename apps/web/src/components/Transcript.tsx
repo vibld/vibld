@@ -1,4 +1,5 @@
 import type { TranscriptTurn } from '../generation/session.ts';
+import { splitDesign } from '../templates/design-request.ts';
 
 /**
  * The conversation, oldest first.
@@ -19,7 +20,7 @@ export function Transcript({ turns }: { turns: TranscriptTurn[] }) {
         <li key={turn.id} className="transcript__turn">
           <article className="bubble bubble--you">
             <p className="bubble__who">You</p>
-            <p className="bubble__text">{turn.prompt}</p>
+            <Asked prompt={turn.prompt} />
           </article>
           <article className={`bubble bubble--vibld bubble--${turn.status}`}>
             {/* The provider is in Run stats; here it was jargon beside a
@@ -30,6 +31,18 @@ export function Transcript({ turns }: { turns: TranscriptTurn[] }) {
         </li>
       ))}
     </ol>
+  );
+}
+
+/** A request, with a template's brief (D328) named rather than printed. */
+function Asked({ prompt }: { prompt: string }) {
+  const design = splitDesign(prompt);
+  if (!design) return <p className="bubble__text">{prompt}</p>;
+  return (
+    <>
+      {design.words ? <p className="bubble__text">{design.words}</p> : null}
+      <p className="bubble__detail">Starting from {design.name}</p>
+    </>
   );
 }
 

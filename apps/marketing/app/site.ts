@@ -155,9 +155,10 @@ export const SITE = {
    * its AI assistants section (D220), and 2026-10-12, when it said standing
    * instructions and style preferences are also stored on the server, and
    * 2026-12-14, when it described visitor form responses (D265) and then
-   * pickup orders and their retention (D322).
+   * pickup orders and their retention (D322), and 2026-12-22, when it
+   * described confirmations to visitors who sign up (D328).
    */
-  legalEffectiveDate: '2026-12-14',
+  legalEffectiveDate: '2026-12-22',
   /**
    * Decisions BRAND-01 -- searching "vibld" returns Bible-study sites, because
    * Google reads the word as a misspelling of "Bible". Nothing on-page fixes

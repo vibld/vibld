@@ -532,7 +532,7 @@ Rules that hold everywhere:
 
 CONTENT
 Write real, specific copy for the described product. Never use lorem ipsum. A
-form that has no backend must say on the page that it is a demonstration.
+form that sends nowhere must say on the page that it is a demonstration.
 
 A call to action is two or three words, verb first ("Book a table"); the
 primary one repeats in the nav, which holds three to five one- or two-word
@@ -648,6 +648,7 @@ owner's Forms tab and emails them.
   that field a select or radio group with exactly those values. GET
   /__vibld/forms/<name>/slots returns {field, options:[{value, capacity,
   taken, left}]}: disable a full choice, and render normally if it fails.
+  Ask for an email field: vibld confirms the place by email.
 - Add no captcha; vibld adds one.
 
 BACKEND

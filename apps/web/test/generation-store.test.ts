@@ -683,3 +683,42 @@ describe('[d1] checkpoint history (D152)', () => {
     });
   });
 });
+
+test('[d1] names an unnamed project after its first build, and no other (D328)', async () => {
+  const db = new SqliteD1Database(SCHEMA);
+  const store = new D1GenerationStore(db, new InMemoryR2Bucket());
+  for (const [id, name] of [
+    ['unnamed', 'Untitled project'],
+    ['named', 'My sheet'],
+  ]) {
+    await db
+      .prepare(
+        `INSERT INTO projects
+           (id, user_id, name, created_at, updated_at, last_opened_at)
+         VALUES (?1, 'u', ?2, 'now', 'now', 'now')`,
+      )
+      .bind(id, name)
+      .run();
+    const built: ProjectSnapshot = {
+      revision: `r-${id}`,
+      files: [
+        { path: 'index.html', content: '<title>Creek Cleanup | Join</title>' },
+      ],
+    };
+    await store.saveStage({
+      runId: `run-${id}`,
+      projectId: id!,
+      baseRevision: null,
+      state: 'validating',
+      snapshot: built,
+    });
+    assert.ok((await store.promote(id!, `run-${id}`, null, built)).promoted);
+  }
+  const rows = await db
+    .prepare('SELECT id, name FROM projects ORDER BY id')
+    .all<{ id: string; name: string }>();
+  assert.deepEqual(
+    rows.results.map((row) => row.name),
+    ['My sheet', 'Creek Cleanup'],
+  );
+});

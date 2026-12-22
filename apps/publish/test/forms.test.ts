@@ -233,6 +233,66 @@ describe('forms on a published site (D281)', () => {
     assert.equal(none.status, 404);
   });
 
+  it('queues a confirmation for a sign-up with an address, and its link gives the place back (D328)', async () => {
+    const env = newEnv();
+    await publish(env);
+    const send = (body: Record<string, string>, form = 'potluck') =>
+      worker.fetch(post(`/__vibld/forms/${form}`, body), env);
+    await send({ email: 'Ada@Example.org', dish: 'Salad' });
+    await send({ name: 'No address', dish: 'Main' });
+    await send({ email: 'bo@example.org' }, 'rsvp');
+    const queued = (
+      await env.DB.prepare(
+        `SELECT id, cancel_token, confirm_to, site_origin FROM form_submissions
+          WHERE cancel_token IS NOT NULL`,
+      ).all<Record<string, string>>()
+    ).results;
+    assert.equal(queued.length, 1, 'only a place taken with an address');
+    assert.equal(queued[0]!.confirm_to, 'ada@example.org');
+    assert.equal(queued[0]!.site_origin, SITE);
+
+    await env.DB.prepare(
+      `UPDATE form_submissions SET notified_at = 'then' WHERE id = ?1`,
+    )
+      .bind(queued[0]!.id)
+      .run();
+    const link = `${SITE}/__vibld/forms/potluck/cancel?t=${queued[0]!.cancel_token}`;
+    const row = () =>
+      env.DB.prepare(
+        'SELECT slot, canceled_at, notified_at FROM form_submissions WHERE id = ?1',
+      )
+        .bind(queued[0]!.id)
+        .first<Record<string, string | null>>();
+
+    // A mail scanner opening the link cancels nothing.
+    const asked = await worker.fetch(new Request(link), env);
+    assert.equal(asked.status, 200);
+    assert.equal(asked.headers.get('referrer-policy'), 'no-referrer');
+    assert.match(await asked.text(), /signed up for <strong>Salad<\/strong>/);
+    assert.equal((await row())?.slot, 'Salad');
+
+    const done = await worker.fetch(
+      new Request(link, { method: 'POST', headers: { origin: 'null' } }),
+      env,
+    );
+    assert.match(await done.text(), /Your sign-up is canceled/);
+    const after = await row();
+    assert.equal(after?.slot, null);
+    assert.ok(after?.canceled_at);
+    assert.equal(after?.notified_at, null, 'the owner hears of it');
+    assert.equal((await send({ name: 'Cy', dish: 'Salad' })).status, 200);
+
+    const again = await worker.fetch(new Request(link), env);
+    assert.match(await again.text(), /Your sign-up is canceled/);
+    for (const wrong of ['', 'x', 'a'.repeat(64)]) {
+      const response = await worker.fetch(
+        new Request(`${SITE}/__vibld/forms/potluck/cancel?t=${wrong}`),
+        env,
+      );
+      assert.equal(response.status, 404);
+    }
+  });
+
   it('answers 404 for a site that is not published', async () => {
     const env = newEnv();
     const response = await worker.fetch(

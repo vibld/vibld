@@ -42,7 +42,12 @@ import type { BrowserBinding } from './prerender.ts';
 import { RENDER_BUDGET_NAME } from './render-budget.ts';
 import { injectAffiliate, readAffiliateLinks } from './affiliate.ts';
 import { injectBadge } from './badge.ts';
-import { handleForm, injectFormsLoader, turnstileApplies } from './forms.ts';
+import {
+  handleCancel,
+  handleForm,
+  injectFormsLoader,
+  turnstileApplies,
+} from './forms.ts';
 import type { FormsEnv } from './forms.ts';
 import { isPreviewShaped, isValidSlug } from './slug.ts';
 import type { PublishD1Database, PublishR2Bucket } from './types.ts';
@@ -191,7 +196,7 @@ async function handlePublish(request: Request, env: Env): Promise<Response> {
           error:
             typeof slug === 'string' && isPreviewShaped(slug)
               ? `"${slug}" is shaped like a preview address. Choose a name that does not start with "sh-" or with four or five digits and a hyphen.`
-              : '"slug" is required on first publish and must be a valid DNS label.',
+              : 'A web address ("slug") is needed on first publish: 3 to 63 lowercase letters, numbers and hyphens, such as "creek-cleanup".',
         },
         400,
       );
@@ -524,6 +529,13 @@ async function handlePublished(
   if (!resolved) {
     return new Response('Not found.', { status: 404 });
   }
+  const form = formRoute(pathname);
+  // A sign-up's cancel link (D328) carries its own secret and shows nothing
+  // of the site, so it works from an email in a browser the site has not
+  // let in.
+  if (form?.kind === 'cancel') {
+    return handleCancel(request, env as FormsEnv, form.form);
+  }
   // An invite-only site (D196, D295) lets in only a visitor with its link
   // or its password, before anything of the site is read: its pages, its
   // media, its robots.txt and a kept render alike.
@@ -536,7 +548,6 @@ async function handlePublished(
   if (kept) return kept;
   // A form on the site (D281) is answered before any of its files, so no
   // file a site ships can take its forms' address.
-  const form = formRoute(pathname);
   if (form) {
     return handleForm(
       request,

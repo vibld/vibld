@@ -1,10 +1,16 @@
-import { useEffect, useRef, useState } from 'react';
-import { isOrderForm, statusesFor } from '@vibld/core';
-import type { SubmissionStatus } from '@vibld/core';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  FORMS_CONFIG_SOURCE_PATH,
+  isOrderForm,
+  parseFormsConfig,
+  statusesFor,
+} from '@vibld/core';
+import type { ProjectSnapshot, SubmissionStatus } from '@vibld/core';
 import {
   exportFormResponses,
   fetchFormsInbox,
   removeFormResponses,
+  saveConfirmations,
   saveFormEmail,
   saveFormStatus,
 } from '../projects/projects-client.ts';
@@ -12,6 +18,7 @@ import type {
   FormSubmissionView,
   FormSummaryView,
 } from '../projects/projects-client.ts';
+import { FormRoster } from './FormRoster.tsx';
 
 const UNREACHABLE =
   'vibld could not be reached. Check your connection and try again.';
@@ -21,6 +28,7 @@ type Load =
   | {
       kind: 'ready';
       email: boolean;
+      confirmations: boolean;
       forms: FormSummaryView[];
       submissions: FormSubmissionView[];
       next: string | null;
@@ -60,13 +68,36 @@ function when(iso: string): string {
  * A site sends a form to `/__vibld/forms/<name>` on its own address, which
  * the build writes when a page has a form; apps/publish keeps what comes
  * in. A preview keeps nothing, so a test there does not land here.
+ *
+ * A form whose options hold a limited number of places, a sign-up sheet, can
+ * also be read as a roster, and its visitors are emailed a confirmation
+ * unless the owner switches that off (D328).
  */
-export function FormsPanel({ projectId }: { projectId: string | null }) {
+export function FormsPanel({
+  projectId,
+  snapshot = null,
+}: {
+  projectId: string | null;
+  /** The accepted checkpoint, which says how many places each form has. */
+  snapshot?: ProjectSnapshot | null;
+}) {
   const [load, setLoad] = useState<Load>({ kind: 'loading' });
   const [form, setForm] = useState<string | null>(null);
   const [status, setStatus] = useState<SubmissionStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+  const [roster, setRoster] = useState(false);
+  const config = useMemo(
+    () =>
+      parseFormsConfig(
+        snapshot?.files.find((file) => file.path === FORMS_CONFIG_SOURCE_PATH)
+          ?.content,
+      ),
+    [snapshot],
+  );
+  const sheets = Object.keys(config.forms).filter(
+    (name) => config.forms[name]?.slots,
+  );
   // The paid order waiting on the owner's yes before canceling refunds it
   // (D317). Asked in the page, beside the order, not with confirm().
   const [refunding, setRefunding] = useState<string | null>(null);
@@ -145,6 +176,25 @@ export function FormsPanel({ projectId }: { projectId: string | null }) {
     }
     setLoad((current) =>
       current.kind === 'ready' ? { ...current, email: result.value } : current,
+    );
+  }
+
+  async function toggleConfirmations(confirmations: boolean) {
+    if (!projectId) return;
+    setBusy(true);
+    setNote(null);
+    const result = await saveConfirmations(projectId, confirmations).catch(
+      () => null,
+    );
+    setBusy(false);
+    if (!result || !result.ok) {
+      setNote(result ? result.failure.message : UNREACHABLE);
+      return;
+    }
+    setLoad((current) =>
+      current.kind === 'ready'
+        ? { ...current, confirmations: result.value }
+        : current,
     );
   }
 
@@ -270,6 +320,16 @@ export function FormsPanel({ projectId }: { projectId: string | null }) {
       ? load.forms.reduce((sum, entry) => sum + entry.count, 0)
       : 0;
 
+  // The sheet the roster is of: the one chosen, or the first with answers.
+  const sheet =
+    load.kind !== 'ready'
+      ? null
+      : form !== null
+        ? (sheets.find((name) => name === form) ?? null)
+        : (load.forms.find((entry) => sheets.includes(entry.name))?.name ??
+          null);
+  const slots = sheet ? config.forms[sheet]?.slots : undefined;
+
   return (
     <div className="forms-inbox">
       <p className="pane-note">
@@ -295,6 +355,19 @@ export function FormsPanel({ projectId }: { projectId: string | null }) {
             />{' '}
             Email me about new responses
           </label>
+          {sheets.length > 0 ? (
+            <label className="forms-inbox__email">
+              <input
+                type="checkbox"
+                checked={load.confirmations}
+                disabled={busy}
+                onChange={(event) =>
+                  void toggleConfirmations(event.target.checked)
+                }
+              />{' '}
+              Email people a confirmation when they sign up
+            </label>
+          ) : null}
           {load.forms.length > 0 ? (
             <div className="forms-inbox__bar">
               <label>
@@ -334,6 +407,16 @@ export function FormsPanel({ projectId }: { projectId: string | null }) {
                   </select>
                 </label>
               ) : null}
+              {slots ? (
+                <button
+                  type="button"
+                  className={roster ? 'chip chip--on' : 'chip'}
+                  aria-pressed={roster}
+                  onClick={() => setRoster(!roster)}
+                >
+                  Roster
+                </button>
+              ) : null}
               <button
                 type="button"
                 className="chip"
@@ -352,7 +435,9 @@ export function FormsPanel({ projectId }: { projectId: string | null }) {
               </button>
             </div>
           ) : null}
-          {load.submissions.length === 0 ? (
+          {roster && sheet && slots ? (
+            <FormRoster projectId={projectId} form={sheet} slots={slots} />
+          ) : load.submissions.length === 0 ? (
             <p className="pane-note">
               No responses yet. Ask for a form in the chat, such as a contact
               form or a volunteer sign-up, then publish the site.
@@ -364,6 +449,12 @@ export function FormsPanel({ projectId }: { projectId: string | null }) {
                   <p className="forms-inbox__meta">
                     <strong>{submission.form}</strong>{' '}
                     <span>{when(submission.createdAt)}</span>
+                    {submission.canceledAt ? (
+                      <span>
+                        {' '}
+                        Canceled by the visitor {when(submission.canceledAt)}
+                      </span>
+                    ) : null}
                   </p>
                   <dl className="forms-inbox__fields">
                     {Object.entries(submission.data).map(([name, value]) => (
@@ -440,7 +531,7 @@ export function FormsPanel({ projectId }: { projectId: string | null }) {
               ))}
             </ul>
           )}
-          {load.next ? (
+          {load.next && !(roster && slots) ? (
             <button
               type="button"
               className="chip"

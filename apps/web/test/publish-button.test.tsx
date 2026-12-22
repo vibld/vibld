@@ -195,7 +195,38 @@ describe('publishing an accepted checkpoint', () => {
     await view.click();
 
     assert.deepEqual(calls, [], 'it published without a slug');
-    assert.match(view.container.textContent ?? '', /Choose a slug/);
+    assert.match(view.container.textContent ?? '', /Choose a web address/);
+    view.unmount();
+  });
+
+  it('suggests an address from the project name and takes one with spaces (D328)', async () => {
+    const calls = serving(() =>
+      reply({ ok: true, slug: 'x', url: 'https://x.example', skipped: [] }),
+    );
+    const view = await mount(
+      <PublishButton snapshot={snapshot('r1')} projectName="Creek Cleanup!" />,
+    );
+    assert.equal(view.slug()?.value, 'creek-cleanup');
+    await view.type('Spring Creek ');
+    assert.equal(view.slug()?.value, 'spring-creek-');
+    await view.click();
+    assert.equal(calls[0]?.body?.slug, 'spring-creek');
+    view.unmount();
+  });
+
+  it('refuses an address the server would, before building (D328)', async () => {
+    const calls = serving(() => reply({}));
+    const view = await mount(
+      <PublishButton
+        snapshot={snapshot('r1')}
+        projectName="Untitled project"
+      />,
+    );
+    assert.equal(view.slug()?.value, '');
+    await view.type('sh-abc');
+    await view.click();
+    assert.deepEqual(calls, []);
+    assert.ok(view.container.querySelector('[role="alert"]'));
     view.unmount();
   });
 

@@ -27,6 +27,12 @@ import {
   briefStorage,
   takeTemplateBrief,
 } from '../templates/template-brief.ts';
+import {
+  DESIGN_JOIN_CHARS,
+  designName,
+  withDesign,
+} from '../templates/design-request.ts';
+import type { StartingDesign } from '../templates/design-request.ts';
 import { guessFacts, withFacts } from '../generation/organizer-facts.ts';
 import type { OrganizerFacts } from '../generation/organizer-facts.ts';
 
@@ -239,24 +245,38 @@ export function PromptPanel({
   resetLabel = 'Start over',
   organizer = false,
 }: PromptPanelProps) {
-  // A template's brief, when vibld.com sent one (D106): filled once, to be
-  // read, edited or sent like anything typed.
+  // What vibld.com sent, taken once: a prompt typed there (D208) goes in the
+  // box, and a template's brief (D106) is carried beside it, so the box
+  // holds only what the person wrote (D328).
   const [sentBrief] = useState(() => takeTemplateBrief(briefStorage()));
-  const [prompt, setPrompt] = useState(sentBrief?.brief ?? '');
+  const [design, setDesign] = useState<StartingDesign | null>(() =>
+    sentBrief?.template &&
+    sentBrief.brief.length + DESIGN_JOIN_CHARS + FACTS_ROOM <= MAX_BRIEF_CHARS
+      ? { name: designName(sentBrief.template), brief: sentBrief.brief }
+      : null,
+  );
+  const [prompt, setPrompt] = useState(design ? '' : (sentBrief?.brief ?? ''));
   // The screens chosen with it (D110), added once their text has loaded,
-  // unless the message was changed first.
+  // unless the brief was moved, changed or removed first.
   useEffect(() => {
     if (!sentBrief || sentBrief.screens.length === 0) return;
     let live = true;
     import('@vibld/ai/screen-patterns').then(
       ({ screenSections }) => {
-        const room = MAX_BRIEF_CHARS - sentBrief.brief.trimEnd().length - 2;
+        const { brief } = sentBrief;
+        const room =
+          MAX_BRIEF_CHARS -
+          brief.trimEnd().length -
+          2 -
+          DESIGN_JOIN_CHARS -
+          FACTS_ROOM;
         const text = screenSections(sentBrief.screens, room);
         if (!live || !text) return;
-        setPrompt((current) =>
-          current === sentBrief.brief
-            ? `${current.trimEnd()}\n\n${text}`
-            : current,
+        const withScreens = (current: string) =>
+          current === brief ? `${current.trimEnd()}\n\n${text}` : current;
+        setPrompt(withScreens);
+        setDesign((current) =>
+          current ? { ...current, brief: withScreens(current.brief) } : null,
         );
       },
       () => {
@@ -270,8 +290,16 @@ export function PromptPanel({
   }, [sentBrief]);
   const [failNext, setFailNext] = useState(false);
   // The facts step before an organizer's first build (D325): null until
-  // Generate is first pressed, then what each field holds.
-  const [facts, setFacts] = useState<OrganizerFacts | null>(null);
+  // Generate is first pressed, then the fields somebody has edited. The
+  // rest are read off the message as it stands, so changing the message
+  // changes them too (D328).
+  const [factEdits, setFactEdits] = useState<Partial<OrganizerFacts> | null>(
+    null,
+  );
+  const facts: OrganizerFacts | null = factEdits && {
+    ...guessFacts(prompt),
+    ...factEdits,
+  };
   // A screenshot upload in flight: Send waits for it, or the build would
   // start without it and the next one would carry it (D251).
   const [uploading, setUploading] = useState(false);
@@ -326,8 +354,10 @@ export function PromptPanel({
   const examples = organizer ? ORGANIZER_EXAMPLES : EXAMPLES;
   // Room for the four facts at their longest, so adding them can never
   // push the request past what the server accepts.
-  const asksFacts =
-    focused && prompt.trimEnd().length + FACTS_ROOM <= MAX_BRIEF_CHARS;
+  const requestChars = withDesign(prompt.trimEnd(), design).length;
+  const asksFacts = focused && requestChars + FACTS_ROOM <= MAX_BRIEF_CHARS;
+  // A design can be sent on its own; otherwise there has to be a message.
+  const empty = prompt.trim().length === 0 && design === null;
   // "Force a validation failure" exists to exercise the failure path
   // against the deterministic provider. Against a real model it only
   // spends a run on a checkpoint designed to be rejected, so it is not
@@ -358,8 +388,9 @@ export function PromptPanel({
   // cleared (D93, Chris, 2026-09-30).
   function clearPerRequestFields() {
     setPrompt('');
+    setDesign(null);
     setFailNext(false);
-    setFacts(null);
+    setFactEdits(null);
   }
 
   // Fires for a run this form did not start, which is the case that was
@@ -367,7 +398,13 @@ export function PromptPanel({
   // id rather than on `running`, so a run that finishes before this renders
   // still clears, and so a re-render during a run does not wipe what
   // somebody has begun typing for the turn after it.
+  //
+  // A run that was already there when the composer opened is not a new one:
+  // clearing for it threw away the design or prompt vibld.com had just sent.
+  const seenRun = useRef(state.runId);
   useEffect(() => {
+    if (state.runId === seenRun.current) return;
+    seenRun.current = state.runId;
     if (state.runId === null) return;
     clearPerRequestFields();
     setOpen(null);
@@ -393,15 +430,18 @@ export function PromptPanel({
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (disabled || uploading || prompt.trim().length === 0) return;
+    if (disabled || uploading || empty) return;
     // The organizer's first Generate asks for the facts first (D325),
     // unless the request is too long to carry them.
     if (asksFacts && facts === null) {
-      setFacts(guessFacts(prompt));
+      setFactEdits({});
       return;
     }
-    const request = facts ? withFacts(prompt, facts) : prompt;
-    send(request.length <= MAX_BRIEF_CHARS ? request : prompt);
+    const plain = withDesign(prompt, design);
+    const request = facts
+      ? withDesign(withFacts(prompt, facts), design)
+      : plain;
+    send(request.length <= MAX_BRIEF_CHARS ? request : plain);
   }
 
   function send(request: string) {
@@ -550,7 +590,7 @@ export function PromptPanel({
           active={open === 'templates'}
           disabled={disabled}
           message={prompt}
-          room={MAX_BRIEF_CHARS - prompt.trimEnd().length}
+          room={MAX_BRIEF_CHARS - requestChars}
           onAdd={(text) =>
             setPrompt((current) =>
               current.trim().length > 0
@@ -571,7 +611,7 @@ export function PromptPanel({
         <ScreenPicker
           active={open === 'screens'}
           disabled={disabled}
-          room={MAX_BRIEF_CHARS - prompt.trimEnd().length}
+          room={MAX_BRIEF_CHARS - requestChars}
           onAdd={(text) =>
             setPrompt((current) =>
               current.trim().length > 0
@@ -712,6 +752,47 @@ export function PromptPanel({
         </ul>
       ) : null}
 
+      {design ? (
+        <div className="prompt__design">
+          <span>
+            {started ? (
+              <>
+                <strong>{design.name}</strong> will change this project. To keep
+                this one as it is, choose {resetLabel} first.
+              </>
+            ) : (
+              <>
+                Starting from <strong>{design.name}</strong>. Say what yours is
+                for: its sample names, dates and places are replaced with your
+                own.
+              </>
+            )}
+          </span>
+          <button
+            type="button"
+            className="linkbutton"
+            onClick={() => {
+              // The whole brief, in the box, to read or change.
+              setPrompt((current) =>
+                [current.trim(), design.brief].filter(Boolean).join('\n\n'),
+              );
+              setDesign(null);
+            }}
+            disabled={disabled}
+          >
+            Edit its brief
+          </button>
+          <button
+            type="button"
+            className="linkbutton"
+            onClick={() => setDesign(null)}
+            disabled={disabled}
+          >
+            Remove
+          </button>
+        </div>
+      ) : null}
+
       <textarea
         id={promptId}
         className="prompt__input prompt__message"
@@ -746,7 +827,10 @@ export function PromptPanel({
                 maxLength={FACT_CHARS}
                 placeholder={field.placeholder}
                 onChange={(event) =>
-                  setFacts({ ...facts, [field.key]: event.target.value })
+                  setFactEdits({
+                    ...factEdits,
+                    [field.key]: event.target.value,
+                  })
                 }
                 disabled={disabled}
               />
@@ -755,7 +839,7 @@ export function PromptPanel({
           <button
             type="button"
             className="linkbutton"
-            onClick={() => send(prompt)}
+            onClick={() => send(withDesign(prompt, design))}
             disabled={disabled || uploading}
           >
             Skip and generate
@@ -859,9 +943,13 @@ export function PromptPanel({
                     setRevealReference(true);
                     return;
                   }
-                  onExplore(prompt, style, trimmedReference());
+                  onExplore(
+                    withDesign(prompt, design),
+                    style,
+                    trimmedReference(),
+                  );
                 }}
-                disabled={disabled || prompt.trim().length === 0}
+                disabled={disabled || empty}
                 title="Three quick sketches to choose from, for about a tenth of a build"
               >
                 {state.exploring ? 'Sketching…' : 'Show me three directions'}
@@ -894,7 +982,7 @@ export function PromptPanel({
             <button
               type="submit"
               className="button button--primary"
-              disabled={disabled || uploading || prompt.trim().length === 0}
+              disabled={disabled || uploading || empty}
             >
               {state.running
                 ? 'Generating…'

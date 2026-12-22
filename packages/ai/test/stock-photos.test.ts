@@ -103,6 +103,19 @@ describe('the stock photo query', () => {
       'roasts coffee',
     );
   });
+
+  it('leaves out the sign-up sheet a request asks for', () => {
+    assert.equal(
+      stockPhotoQuery(
+        'A sign-up sheet for our park cleanup on Saturday, March 13.',
+      ),
+      'park cleanup',
+    );
+    assert.equal(
+      stockPhotoQuery('Sheet music lessons for beginners.'),
+      'sheet music lessons',
+    );
+  });
 });
 
 describe('reading what a service returned', () => {
