@@ -467,7 +467,19 @@ describe('FormsPanel', () => {
       });
       if (method === 'PATCH') return reply({ confirmations: false });
       if (url.includes('format=json')) return reply({ responses });
-      return reply({ ...INBOX, confirmations: true, submissions: responses });
+      return reply({
+        ...INBOX,
+        confirmations: true,
+        // What is live. The checkpoint below has other limits, unpublished.
+        limits: JSON.stringify({
+          forms: {
+            volunteer: {
+              slots: { field: 'shift', options: { '8 AM': 12, '10 AM': 3 } },
+            },
+          },
+        }),
+        submissions: responses,
+      });
     }) as typeof fetch;
 
     const container = document.createElement('div');
@@ -486,7 +498,7 @@ describe('FormsPanel', () => {
                     volunteer: {
                       slots: {
                         field: 'shift',
-                        options: { '8 AM': 12, '10 AM': 3 },
+                        options: { '8 AM': 20 },
                       },
                     },
                   },

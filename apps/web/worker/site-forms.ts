@@ -1,4 +1,5 @@
 import {
+  FORMS_CONFIG_PATH,
   isEmailAddress,
   isOrderForm,
   isSubmissionStatus,
@@ -53,6 +54,8 @@ const STATUS_PROBLEM = `"status" is one of ${SUBMISSION_STATUSES.join(', ')}.`;
 
 export interface SiteFormsEnv {
   DB?: D1Database;
+  /** Where apps/publish keeps each published revision's files. */
+  PROJECT_CONTENT?: Pick<R2Bucket, 'get'>;
   RESEND_API_KEY?: string;
   CLERK_SECRET_KEY?: string;
   /** The email's From address. Default: forms@notifications.vibld.com. */
@@ -177,6 +180,36 @@ async function ownedProject(
         confirmOff: row.confirm_email_off === 1,
       }
     : null;
+}
+
+/**
+ * The limits file visitors' sign-ups are held to: the published revision's,
+ * at the key apps/publish writes (`objectKey` in its publish-store.ts), not
+ * the latest checkpoint's, which can be ahead of the site. Empty when the
+ * published site has none, null when no site is up or it cannot be read.
+ */
+async function publishedLimits(
+  env: SiteFormsEnv,
+  projectId: string,
+): Promise<string | null> {
+  if (!env.DB || !env.PROJECT_CONTENT) return null;
+  try {
+    const site = await env.DB.prepare(
+      `SELECT slug, generation FROM published_projects
+        WHERE project_id = ?1 AND unpublished_at IS NULL
+          AND generation IS NOT NULL`,
+    )
+      .bind(projectId)
+      .first<{ slug: string; generation: string }>();
+    if (!site) return null;
+    const file = await env.PROJECT_CONTENT.get(
+      `published/${site.slug}/${site.generation}/${FORMS_CONFIG_PATH}`,
+    );
+    return file ? await file.text() : '';
+  } catch (error) {
+    console.error('forms: published limits unreadable', projectId, error);
+    return null;
+  }
 }
 
 /** A file name for an export: the project's name, made safe. */
@@ -544,6 +577,7 @@ export async function handleSiteForms(
   return json({
     email: !project.emailOff,
     confirmations: !project.confirmOff,
+    limits: await publishedLimits(env, projectId),
     forms: (forms.results ?? []).map((row) => ({
       name: row.form,
       count: Number(row.count),

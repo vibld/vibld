@@ -83,6 +83,37 @@ async function world(
 }
 
 describe('the forms inbox (D281)', () => {
+  it("gives the published site's limits, not a checkpoint's (D328)", async () => {
+    const files = new Map([['published/creek/g1/vibld.forms.json', '{"a":1}']]);
+    const { db, call } = await world({
+      PROJECT_CONTENT: {
+        get: async (key: string) =>
+          files.has(key) ? { text: async () => files.get(key)! } : null,
+      } as unknown as SiteFormsEnv['PROJECT_CONTENT'],
+    });
+    const limits = async () =>
+      (
+        (await (
+          await call('alice', 'GET', '/api/projects/p1/forms')
+        ).json()) as { limits: string | null }
+      ).limits;
+    assert.equal(await limits(), null);
+    await db
+      .prepare(
+        `INSERT INTO published_projects
+           (slug, project_id, user_id, created_at, updated_at, generation)
+         VALUES ('creek', 'p1', 'alice', 'now', 'now', 'g1')`,
+      )
+      .run();
+    assert.equal(await limits(), '{"a":1}');
+    files.clear();
+    assert.equal(await limits(), '');
+    await db
+      .prepare(`UPDATE published_projects SET unpublished_at = 'now'`)
+      .run();
+    assert.equal(await limits(), null);
+  });
+
   it('lists forms and responses newest first, in pages, to the owner only', async () => {
     const { add, call } = await world();
     await add(

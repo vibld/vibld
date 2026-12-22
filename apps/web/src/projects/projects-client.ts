@@ -986,6 +986,8 @@ export interface FormsInboxView {
   email: boolean;
   /** Whether visitors who sign up are sent a confirmation (D328). */
   confirmations: boolean;
+  /** The published site's limits file; null when no site is up. */
+  limits: string | null;
   forms: FormSummaryView[];
   submissions: FormSubmissionView[];
   next: string | null;
@@ -1034,6 +1036,7 @@ export async function fetchFormsInbox(
     value: {
       email: body.email !== false,
       confirmations: body.confirmations !== false,
+      limits: typeof body.limits === 'string' ? body.limits : null,
       forms: (body.forms as FormSummaryView[]).filter(
         (form) => typeof form?.name === 'string',
       ),

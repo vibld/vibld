@@ -29,6 +29,7 @@ type Load =
       kind: 'ready';
       email: boolean;
       confirmations: boolean;
+      limits: string | null;
       forms: FormSummaryView[];
       submissions: FormSubmissionView[];
       next: string | null;
@@ -78,7 +79,7 @@ export function FormsPanel({
   snapshot = null,
 }: {
   projectId: string | null;
-  /** The accepted checkpoint, which says how many places each form has. */
+  /** The accepted checkpoint, for the places each form has until a site is up. */
   snapshot?: ProjectSnapshot | null;
 }) {
   const [load, setLoad] = useState<Load>({ kind: 'loading' });
@@ -87,13 +88,17 @@ export function FormsPanel({
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [roster, setRoster] = useState(false);
+  // The published site's limits, the ones visitors are held to. A checkpoint
+  // not published yet can have others.
+  const limits = load.kind === 'ready' ? load.limits : null;
   const config = useMemo(
     () =>
       parseFormsConfig(
-        snapshot?.files.find((file) => file.path === FORMS_CONFIG_SOURCE_PATH)
-          ?.content,
+        limits ??
+          snapshot?.files.find((file) => file.path === FORMS_CONFIG_SOURCE_PATH)
+            ?.content,
       ),
-    [snapshot],
+    [snapshot, limits],
   );
   const sheets = Object.keys(config.forms).filter(
     (name) => config.forms[name]?.slots,
