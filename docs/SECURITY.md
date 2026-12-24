@@ -72,8 +72,9 @@ are applied is in [PRODUCT.md](PRODUCT.md), section 1.
   browser detail (D281); reference screenshots are deleted after the build
   (D251); a confirmation email repeats nothing the visitor typed (D328).
 - **Health sites collect no health information** (D303).
-- **Analytics load only after consent**, and withdrawal removes them
-  (2026-09-16 consent, D260).
+- **Analytics that set cookies load only after consent**, and withdrawal
+  removes them (2026-09-16 consent, D260). Cloudflare's cookieless Web
+  Analytics beacon runs without consent and is disclosed (D314).
 - **The legal pages say what the code does.** Where they differ, the wording
   changes to match the code, and the change goes to Chris (D265, D314,
   D322).

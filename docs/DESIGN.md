@@ -66,8 +66,10 @@ are applied is in [PRODUCT.md](PRODUCT.md), section 1.
   every measured pair (4.5:1 text, 3:1 UI and large text) and a failing edit
   is refused (D147). Decorative colors never carry text (D142, D146).
 - **Type floor:** body text at 16px or more, nothing below 12px (D142, D146).
-- **Every build is rendered at 1440 and 390 px and scored**; under an average
-  of 8, or under 7 on any axis, it is repaired (D266).
+- **Every build is rendered at 1440 and 390 px and repaired for what the
+  browser finds wrong.** A first build is also scored; under an average of
+  8, or under 7 on any axis, it is repaired. An edit is not scored, so a
+  small change cannot buy a redesign (D266, D315).
 - **One signature element and at most one heavy technique**; media sets the
   section's background with copy in its empty zone, protected locally rather
   than by a wash (D266).
@@ -84,9 +86,11 @@ are applied is in [PRODUCT.md](PRODUCT.md), section 1.
 
 ## 6. Third parties on pages
 
-- **Nothing third-party loads before consent** on vibld.com, and a tool that
-  would load early is used as a plain link instead (2026-09-16 consent,
-  D260).
+- **Nothing that sets cookies or tracks a person loads before consent** on
+  vibld.com (Google Analytics included), and a tool that would load early is
+  used as a plain link instead (2026-09-16 consent, D260). Cloudflare's
+  cookieless Web Analytics beacon, added at the edge, is the one accepted
+  exception, and it is disclosed (D314).
 - **Every script or beacon that runs is disclosed** in the Cookie Notice,
   Privacy Policy and Subprocessors page (D314, 2026-09-16).
 
