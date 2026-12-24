@@ -1291,6 +1291,72 @@ ordering and quote screens vibld's designs draw saved nothing.
   decision card D306, "Backlog all four").** Toast, the OpenTable Partner
   API, Mindbody and Reserve with Google each need a contract or approval.
 
+### Standing rules, 2026-12-24
+
+Chris: "Read every decision I've made here. Write the patterns as rules in
+docs/PRODUCT.md, docs/DESIGN.md, and docs/SECURITY.md. Decide and log
+anything those rules cover. Ask me only about money, legal, publishing, or
+irreversible changes."
+
+- **D329. Standing rules decide what they cover (Chris, 2026-12-24).** The
+  rules in [PRODUCT.md](PRODUCT.md), [DESIGN.md](DESIGN.md) and
+  [SECURITY.md](SECURITY.md) are drawn from this register, each citing the
+  decisions behind it, the later decision winning a conflict, and a rule
+  resting on one decision marked as such. A question a rule covers is
+  decided by Claude and logged here as a numbered decision that names the
+  rule; no card is posted. Chris decides money, legal, publishing and
+  irreversible changes, on a card. Publishing includes every merge to
+  `main` (a production deploy, D310, D312), releases, and any email, post,
+  listing or account in vibld's or Chris's name. When a rule changes, the
+  decision that changes it is logged here first.
+- **D330. Event pages and local service work wait for day 30 of the wedge
+  (Chris, 2026-12-19, decision card, "Hold until day 30").** At day 30 of
+  D318, event pages (weddings, showers) come first if organizers show up.
+  Answered on a card without a number; numbered here.
+
+Answered earlier and not recorded here until now, from the cards and the
+project's notes:
+
+- **D154. Social accounts: reserve every handle, run three (Chris,
+  2026-10-04, decision card, "Reserve all, run 3").** X, Bluesky and
+  Mastodon run and LinkedIn is filled; YouTube and TikTok are reserved
+  empty; no Discord until there are users to answer. Chris signs up
+  himself. Supersedes the narrower plan in `docs/social-launch.md`.
+- **D180. The agent auth document describes sign-in only (Chris,
+  2026-10-09).** No agent registers an account by itself (as D182 says).
+- **D181. An A2A agent card is on hold (Chris, 2026-10-09).**
+- **D183. Agent commerce protocols are skipped (Chris, 2026-10-09).** ACP,
+  AP2, MPP, UCP and x402.
+- **D184. The MCP server may use a second branch (Chris, 2026-10-09,
+  decision card, "Allow second branch").** D182 work went on its own
+  `claude/` branch beside the standing one. Only one pull request merges at
+  a time.
+- **D244. Meta ads are held (Chris, 2026-10-14, decision card, "Hold").**
+  Until Reddit, free directories and Show HN are done and sign-up conversion
+  is measured. A Meta pixel would also need a new consent category and
+  Cookie Notice, Privacy Policy and Subprocessors changes.
+- **D252. The 15-character password minimum stays (Chris, 2026-10-21,
+  decision card, "C").** Disposable domains and subaddresses stay blocked
+  at sign-up as deliberate anti-abuse.
+- **D288. The Terms paragraph on visitor payments is approved as written
+  (Chris, 2026-10-27).**
+- **D271. The Privacy Policy line for photos on quote requests is approved
+  as written (Chris, 2026-10-27 card, answered 2026-12-24, "Approve as
+  written").** The line ships in the same pull request as quote-photo
+  uploads (D304). That work is local service work, so it waits for day 30
+  of the wedge (D330, D318).
+- **D290. Weddings go first among life events (Chris, 2026-10-27, decision
+  card, "Build next").**
+- **D294. A full household RSVP on the forms inbox (Chris, 2026-10-27,
+  decision card).** Built on D281.
+- **D323. Order and pay links on invite-only sites stay open (Chris,
+  2026-12-14, decision card, "Leave as is").** Recorded as an accepted risk
+  in SECURITY.md.
+- **D324. Stay on the wedge, no video work (Chris, 2026-12-19, decision
+  card).** All six seats of a council on an image and video generator
+  pivot advised against it. Flyer or share-image generation inside the
+  organizer flow is revisited only after D318's day-30 data.
+
 ### A 90-day niche wedge, 2026-12-19
 
 Three months after launch, production had 11 outside accounts, one outside
