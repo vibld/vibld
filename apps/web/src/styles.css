@@ -3154,6 +3154,69 @@ a.projectlist__name:hover {
   gap: 0.75rem;
 }
 
+/* The volunteer sign-up sheet playbook (D326). */
+.playbook__body {
+  align-items: center;
+}
+
+.playbook__article {
+  width: 100%;
+  max-width: 42rem;
+  line-height: 1.6;
+}
+
+.playbook__eyebrow {
+  margin: 0;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+}
+
+.playbook__title {
+  margin: 0.25rem 0 0.5rem;
+  font-size: var(--text-2xl);
+  line-height: 1.2;
+}
+
+.playbook__lead {
+  margin: 0 0 1.5rem;
+  color: var(--text-muted);
+}
+
+.playbook__toc ol,
+.playbook__preview {
+  padding-left: 1.25rem;
+}
+
+.playbook__section {
+  margin-top: 1.5rem;
+  /* Clear the sticky .shell__header when a Contents link jumps here. */
+  scroll-margin-top: 5rem;
+}
+
+.playbook__section h2,
+.playbook__cta h2 {
+  margin: 0 0 0.5rem;
+  font-size: var(--text-xl);
+}
+
+.playbook__checklist li::marker {
+  content: '\2610  ';
+}
+
+.playbook__cta {
+  margin-top: 2rem;
+  padding: 1rem;
+  border: 1px solid var(--edge);
+  border-radius: var(--radius);
+}
+
+.playbook__signin {
+  margin-top: 1.5rem;
+}
+
 .shared__preview {
   display: flex;
   min-height: 24rem;

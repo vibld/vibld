@@ -39,6 +39,14 @@ describe('the niche pages (D285)', () => {
     assert.equal(first?.start, 'linden-creek-cleanup');
   });
 
+  it('links the sign-up sheet page to the playbook in the builder (D326)', () => {
+    // The builder's PLAYBOOK_PATH; a different path would open the builder.
+    const guide = NICHES.find(
+      (niche) => niche.slug === 'sign-up-sheets',
+    )?.guide;
+    assert.equal(guide?.path, '/playbook/sign-up-sheets');
+  });
+
   it('is written without an em-dash', () => {
     const text = JSON.stringify(NICHES);
     assert.ok(!text.includes(String.fromCodePoint(0x2014)));

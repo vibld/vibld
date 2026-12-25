@@ -44,6 +44,11 @@ export interface Niche {
   produces: string[];
   /** What to know before starting, stated plainly. */
   limits: string[];
+  /**
+   * A free guide for this kind of organizer, read in the builder with a
+   * free account (D326): its path on the app's origin and what it covers.
+   */
+  guide?: { title: string; summary: string; path: string };
 }
 
 /** Said on every page: how a form on a published site reaches its owner. */
@@ -79,6 +84,12 @@ export const NICHES: Niche[] = [
       'Need to change the shifts later? Ask in the builder and publish again.',
       FORMS_LINE,
     ],
+    guide: {
+      title: 'The volunteer sign-up sheet playbook',
+      summary:
+        'How to plan shifts, write a sheet people fill in, share it and get everyone to show up. Free with a vibld account.',
+      path: '/playbook/sign-up-sheets',
+    },
   },
   {
     slug: 'churches',

@@ -8,7 +8,11 @@ import type {
   ProjectSettings,
   ProjectSummary,
 } from './projects-client.ts';
-import { isProjectsPath, projectIdFromPath } from './project-route.ts';
+import {
+  isNewProjectPath,
+  isProjectsPath,
+  projectIdFromPath,
+} from './project-route.ts';
 
 /**
  * The decisions the projects hook makes, apart from the hook, so each can
@@ -71,7 +75,7 @@ export type PathAction =
   | { kind: 'address'; id: string }
   /** Open the most recently opened active project. */
   | { kind: 'open-recent'; id: string }
-  /** There is no active project to open: make one. */
+  /** There is no active project to open, or the address asks for a new one: make one. */
   | { kind: 'create' }
   /** Nothing for projects to do here (the admin page, or already shown). */
   | { kind: 'none' };
@@ -92,6 +96,7 @@ export function pathAction(
 ): PathAction {
   if (isAdminPage) return { kind: 'none' };
   if (isProjectsPath(pathname)) return { kind: 'list' };
+  if (isNewProjectPath(pathname)) return { kind: 'create' };
   const named = projectIdFromPath(pathname);
   if (named !== null) {
     return named === currentId ? { kind: 'none' } : { kind: 'open', id: named };

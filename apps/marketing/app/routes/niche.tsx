@@ -144,6 +144,21 @@ export default function Niche() {
               ))}
             </ul>
 
+            {niche.guide ? (
+              <>
+                <h2>Free guide: {niche.guide.title}</h2>
+                <p>
+                  {niche.guide.summary}{' '}
+                  <a
+                    className="lb-link"
+                    href={`${SITE.appUrl}${niche.guide.path}`}
+                  >
+                    Read the playbook
+                  </a>
+                </p>
+              </>
+            ) : null}
+
             <p className="lb-uc__next">
               Then the same flow: a staged checkpoint to read, a private
               preview, and export, a pull request or a publish.{' '}

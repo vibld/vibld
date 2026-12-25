@@ -111,6 +111,18 @@ describe('what an address asks for', () => {
     assert.deepEqual(pathAction('/admin', true, null, list), { kind: 'none' });
   });
 
+  it('makes a new project at /new, whatever is open or exists', () => {
+    assert.deepEqual(pathAction('/new', false, 'older', list), {
+      kind: 'create',
+    });
+    assert.deepEqual(pathAction('/new/', false, null, list), {
+      kind: 'create',
+    });
+    assert.deepEqual(pathAction('/new', false, null, null), {
+      kind: 'create',
+    });
+  });
+
   it('on a load with no project named, opens the most recently opened active one', () => {
     assert.deepEqual(pathAction('/', false, null, list), {
       kind: 'open-recent',

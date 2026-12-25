@@ -186,7 +186,14 @@ export function SignedIn({ children }: { children: ReactNode }) {
  * Hash routing, because the page it sits on has an address of its own
  * (`/s/<token>`) and Clerk's steps must not replace it.
  */
-export function SignInToContinue({ returnTo }: { returnTo: string }) {
+export function SignInToContinue({
+  returnTo,
+  signUpUrl = SIGN_UP_PATH,
+}: {
+  returnTo: string;
+  /** Where its "Sign up" link goes; a page that keeps its reader passes its own. */
+  signUpUrl?: string;
+}) {
   if (AUTH_MODE === 'owner') {
     return (
       <OwnerSignInForm onSignedIn={() => window.location.assign(returnTo)} />
@@ -198,7 +205,31 @@ export function SignInToContinue({ returnTo }: { returnTo: string }) {
       routing="hash"
       forceRedirectUrl={returnTo}
       signUpForceRedirectUrl={returnTo}
-      signUpUrl={SIGN_UP_PATH}
+      signUpUrl={signUpUrl}
+    />
+  );
+}
+
+/**
+ * `SignInToContinue` with the sign-up form first, for a page whose reader
+ * is more likely new than returning (the playbook, D326). Its "Sign in"
+ * link goes to `signInUrl`, which should come back to the same page.
+ */
+export function SignUpToContinue({
+  returnTo,
+  signInUrl,
+}: {
+  returnTo: string;
+  signInUrl: string;
+}) {
+  if (AUTH_MODE === 'owner') return <SignInToContinue returnTo={returnTo} />;
+  if (!clerkConfigured) return null;
+  return (
+    <SignUp
+      routing="hash"
+      forceRedirectUrl={returnTo}
+      signInForceRedirectUrl={returnTo}
+      signInUrl={signInUrl}
     />
   );
 }

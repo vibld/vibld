@@ -41,6 +41,17 @@ export function isProjectsPath(pathname: string): boolean {
 }
 
 /**
+ * Start a new project, whatever is open or exists: a link that means "build
+ * something new" (the playbook's button, D326) lands on an empty project,
+ * not on the one opened last.
+ */
+export const NEW_PROJECT_PATH = '/new';
+
+export function isNewProjectPath(pathname: string): boolean {
+  return pathname === NEW_PROJECT_PATH || pathname === `${NEW_PROJECT_PATH}/`;
+}
+
+/**
  * The same address with a different path, keeping what follows it.
  *
  * Rewriting `/` to `/p/<id>` on load must not drop the fragment the GitHub

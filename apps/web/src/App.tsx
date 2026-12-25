@@ -43,6 +43,8 @@ import { isProjectsPath } from './projects/project-route.ts';
 import { useProjects } from './projects/use-projects.ts';
 import { AuthGate, AuthStatus } from './auth/clerk.tsx';
 import { SharedProjectPage } from './components/SharedProjectPage.tsx';
+import { PlaybookPage } from './components/PlaybookPage.tsx';
+import { PLAYBOOK_PATH } from './playbook/sign-up-sheet-playbook.ts';
 import { shareIntentPath, shareTokenFromPath } from './projects/share-route.ts';
 import { peekPendingIntent, shareStorage } from './projects/share-client.ts';
 import { useEffect } from 'react';
@@ -68,9 +70,13 @@ export function App() {
   // A shared project (`/s/<token>`) is the one page anybody can open, signed
   // in or not, so it is decided before either gate. It carries none of the
   // builder's state and mounts no session.
-  const shareToken = shareTokenFromPath(usePathname());
+  const pathname = usePathname();
+  const shareToken = shareTokenFromPath(pathname);
   if (shareToken)
     return <SharedProjectPage key={shareToken} token={shareToken} />;
+  // The playbook (D326) is decided here for the same reason: signed out it
+  // is a preview and a sign-up form, signed in the whole guide.
+  if (pathname.replace(/\/$/, '') === PLAYBOOK_PATH) return <PlaybookPage />;
   return (
     <AuthGate>
       <PendingShareIntent>
