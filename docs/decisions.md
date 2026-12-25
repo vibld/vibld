@@ -1438,6 +1438,12 @@ the project files, `competitors/god-of-prompt.md`.
     `packages/ai/src/design-checks.ts`). The stock photo search leaves out
     "sign-up sheet", which had found a bedsheet, and the conversation keeps
     the summary of what was built rather than of what a repair corrected.
+  - A second real build that day ($0.03) opened on a park drawn from CSS
+    boxes, its treetops floating above the trunks. A build with no photo is
+    now told not to draw real things from shapes unless the request asks
+    for an illustration (`IMAGELESS_SPACE_RULE` in
+    `packages/ai/src/stock-photos.ts`). A template page whose share image
+    is missing from a deploy shows vibld's own instead of an empty card.
 
 ### End-to-end QC, 2026-12-14
 

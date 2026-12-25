@@ -533,6 +533,34 @@ function exampleArchives(): void {
 }
 
 /**
+ * A template page names a share image drawn by hand (template-og.mjs), and
+ * the deploy's copy of the repository can lack one: images are binary, and
+ * the sign-up sheet template's page named one that answered 404 (QC of
+ * 2026-12-22), so every share of it was an empty card. Such a page shows
+ * the site's own image instead. Runs before `markdownPages`, which repeats
+ * the image.
+ */
+function missingShareImages(): void {
+  const siteImage = new URL(SITE.ogImage, SITE.url).toString();
+  for (const route of ROUTES) {
+    if (!route.image || existsSync(join(CLIENT, route.image.path.slice(1)))) {
+      continue;
+    }
+    const file = join(CLIENT, route.path.slice(1), 'index.html');
+    const html = readFileSync(file, 'utf8').replace(
+      /<meta (?:property|name)="(?:og|twitter):image(:alt)?"[^>]*>/g,
+      (tag, alt: string | undefined) =>
+        tag.replace(
+          /content="[^"]*"/,
+          () => `content="${alt ? SITE.ogImageAlt : siteImage}"`,
+        ),
+    );
+    writeFileSync(file, html, 'utf8');
+    console.warn(`  ${route.image.path} is missing: used ${SITE.ogImage}`);
+  }
+}
+
+/**
  * Every prerendered page as Markdown, beside it at `<path>.md`, for the
  * Worker to serve to an agent that asks with `Accept: text/markdown`.
  * Runs after `relocate404`, so the 404 page is not one of them.
@@ -633,5 +661,6 @@ write(`${AGENT_SKILLS_DIR}/index.json`, agentSkills());
 write(TEMPLATE_CATALOG_PATH.slice(1), templateCatalog());
 relocate404();
 removeSpaFallback();
+missingShareImages();
 markdownPages();
 exampleArchives();

@@ -535,6 +535,10 @@ describe('social and structured metadata', () => {
       const image = tagContent(html, 'property', 'og:image');
       assert.ok(image, `og:image missing for ${route.path}`);
       assert.match(image!, /^https?:\/\//);
+      assert.ok(
+        existsSync(join(CLIENT, new URL(image!).pathname)),
+        `${route.path} names ${image}, which was not built`,
+      );
     }
     // twitter:card promises a large image; it has to exist on disk.
     assert.ok(

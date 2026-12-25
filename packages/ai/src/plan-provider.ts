@@ -42,7 +42,11 @@ import { noOrderingGuidance, orderingGuidance } from './ordering.ts';
 import { quoteGuidance } from './quotes.ts';
 import { motionGuidance } from './motion.ts';
 import { surfaceGuidance } from './surfaces.ts';
-import { MEDIA_PLACEMENT_RULE, stockPhotoSection } from './stock-photos.ts';
+import {
+  IMAGELESS_SPACE_RULE,
+  MEDIA_PLACEMENT_RULE,
+  stockPhotoSection,
+} from './stock-photos.ts';
 import type { StockPhoto } from './stock-photos.ts';
 import { diagramGuidance } from './diagrams.ts';
 import { primitiveGuidance } from './primitives.ts';
@@ -739,7 +743,7 @@ export function mediaSection(
   // there is nothing behind it. A library that could not be read is not
   // passed at all, and says nothing.
   if (media.length === 0) {
-    return 'The person has not uploaded any images or video, so there are no /media/ files. Never reference a /media/ path; where the request calls for imagery or footage, paint the space in CSS instead.';
+    return `The person has not uploaded any images or video, so there are no /media/ files. Never reference a /media/ path; where the request calls for imagery or footage, ${IMAGELESS_SPACE_RULE}`;
   }
   const lines = media.slice(0, MAX_MEDIA_ENTRIES).map((entry) => {
     // One line, capped, and no run of three hyphens: the section's own
@@ -777,7 +781,7 @@ export function buildUserPrompt(
   // they stand in for the product-type default below.
   inspiration?: string | null,
   // Stock photos found for the request (D176, `stockPhotoSection`), in
-  // place of the empty library's "paint it in CSS".
+  // place of the empty library's `IMAGELESS_SPACE_RULE`.
   stockPhotos?: readonly StockPhoto[] | null,
   // Whether this deployment takes pickup orders for the owner (D316): visitor
   // payments on and the owner's Stripe account able to charge. Without it a

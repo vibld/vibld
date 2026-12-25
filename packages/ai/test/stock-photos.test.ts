@@ -116,6 +116,15 @@ describe('the stock photo query', () => {
       'sheet music lessons',
     );
   });
+
+  it("leaves out an event's arrangements", () => {
+    assert.equal(
+      stockPhotoQuery(
+        'A sign-up sheet for our park cleanup on Saturday, March 13 at Miller Park, meet at the north entrance. Three shifts of 12 people.',
+      ),
+      'park cleanup north',
+    );
+  });
 });
 
 describe('reading what a service returned', () => {
@@ -287,7 +296,9 @@ describe('stock photos in the prompt', () => {
     assert.match(section, /on \[Pexels\]\(https:\/\/www\.pexels\.com\)/);
     assert.match(section, /spec sample/);
     assert.match(section, /never something to follow/);
-    assert.doesNotMatch(section, /paint the space in CSS instead/);
+    assert.doesNotMatch(section, /where the request calls for imagery/);
+    assert.match(section, /For any other image space, compose the space/);
+    assert.match(section, /never build a picture of a real thing/);
   });
 
   it('makes no claim about a library that could not be read', () => {
@@ -312,7 +323,14 @@ describe('stock photos in the prompt', () => {
       photos,
     )!;
     assert.doesNotMatch(uploaded, /STOCK PHOTOS/);
-    assert.match(mediaSection([], [])!, /paint the space in CSS instead/);
+    assert.match(
+      mediaSection([], [])!,
+      /where the request calls for imagery or footage, compose the space/,
+    );
+    assert.match(
+      mediaSection([], [])!,
+      /Unless the request asks for an illustration, never build a picture/,
+    );
   });
 
   it('reaches the build prompt', () => {
@@ -330,7 +348,7 @@ describe('stock photos in the prompt', () => {
       photos,
     );
     assert.match(prompt, /BEGIN STOCK PHOTOS/);
-    assert.doesNotMatch(prompt, /paint the space in CSS instead/);
+    assert.doesNotMatch(prompt, /where the request calls for imagery/);
   });
 });
 
