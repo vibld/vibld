@@ -124,7 +124,18 @@ if (entry.endsWith('.test.tsx')) {
    * imported it above its own DOM setup would fail in a way that looked
    * like the component's fault.
    */
-  const window = new Window({ url: 'https://app.vibld.test/' });
+  const window = new Window({
+    url: 'https://app.vibld.test/',
+    settings: {
+      // Since happy-dom 21 a frame with a `src` has no `contentWindow`
+      // unless this is on, and the live preview talks to its frame through
+      // that window. Without one, a test comparing a message's source to
+      // the frame's window compares null to null, and passes.
+      enableIframePageLoading: true,
+      // The window is all a test needs. The page is never requested.
+      navigation: { disableChildFrameNavigation: true },
+    },
+  });
   // Taken from this window even where node already has a global of the same
   // name, which is the point rather than an oversight. Node defines `Event`,
   // and happy-dom's DOM checks events against its own class: a test that

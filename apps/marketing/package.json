@@ -15,17 +15,17 @@
     "test": "node --test --experimental-strip-types test/*.test.ts"
   },
   "dependencies": {
-    "@react-router/node": "8.4.0",
+    "@react-router/node": "8.5.1",
     "@vibld/ai": "workspace:*",
     "@vibld/brand": "workspace:*",
     "@vibld/security-headers": "workspace:*",
     "isbot": "5.2.2",
     "react": "19.3.0",
     "react-dom": "19.3.0",
-    "react-router": "8.4.0"
+    "react-router": "8.5.1"
   },
   "devDependencies": {
-    "@react-router/dev": "8.4.0",
+    "@react-router/dev": "8.5.1",
     "@tailwindcss/vite": "4.3.3",
     "@types/node": "26.6.2",
     "@types/react": "19.3.0",
