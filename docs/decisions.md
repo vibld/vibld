@@ -1291,6 +1291,16 @@ ordering and quote screens vibld's designs draw saved nothing.
   decision card D306, "Backlog all four").** Toast, the OpenTable Partner
   API, Mindbody and Reserve with Google each need a contract or approval.
 
+### GitLab mirror retired, 2026-12-27
+
+- **D331. The GitLab mirror is retired (Chris, 2026-12-27: decision card,
+  "Retire mirror").** `.github/workflows/mirror-gitlab.yml` is removed. Its
+  `GITLAB_MIRROR_TOKEN` secret was never set, so it failed on every merge
+  and never pushed. Workers Builds still build the four Workers from
+  gitlab.com/ChrisBrock/vibld-internal `main`, not GitHub as D312 planned,
+  so each merge on GitHub reaches production through its own GitLab merge
+  request (a `claude/deploy-<PR>` branch), merged by Chris. Amends D312.
+
 ### Standing rules, 2026-12-24
 
 Chris: "Read every decision I've made here. Write the patterns as rules in
@@ -1552,7 +1562,8 @@ ported here.
   and a Claude review pass still reads every diff before a merge (D311).
   `.github/workflows/mirror-gitlab.yml` pushes `main` to
   gitlab.com/ChrisBrock/vibld-internal after each merge, so GitLab is a
-  backup and runs no CI. To keep Actions minutes low, CI runs only on
+  backup and runs no CI. (Mirror retired and deploys still from GitLab:
+  see D331.) To keep Actions minutes low, CI runs only on
   ready pull requests (no run on a push to main), `deploy-marketing.yml`
   no longer runs on a push, and Dependabot opens updates monthly.
 
