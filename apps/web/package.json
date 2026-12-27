@@ -17,7 +17,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@clerk/react": "6.17.7",
+    "@clerk/react": "6.21.0",
     "@cloudflare/puppeteer": "1.4.0",
     "@vibld/ai": "workspace:*",
     "@vibld/brand": "workspace:*",
