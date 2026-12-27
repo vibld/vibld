@@ -175,7 +175,9 @@ export class AutoSubscribeInFlightError extends Error {
  * Card only, not whatever payment methods the account has enabled. The
  * once-per-card rule reads Stripe's card `fingerprint`, which a bank debit
  * or a wallet does not carry in the same form, so a method without one could
- * not be limited and is not offered.
+ * not be limited and is not offered. The list narrows what the account's
+ * payment method settings in Stripe allow and adds nothing to them, so cards
+ * have to stay on there.
  *
  * The purpose and the user id go on the SetupIntent as well as the session,
  * because `setup_intent.succeeded` carries only the SetupIntent.
@@ -202,7 +204,7 @@ export async function createCardSetupSession(
     customer,
     client_reference_id: userId,
     mode: 'setup',
-    payment_method_types: ['card'],
+    allowed_payment_method_types: ['card'],
     metadata,
     setup_intent_data: { metadata },
     success_url: urls.successUrl,

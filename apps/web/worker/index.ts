@@ -4553,8 +4553,10 @@ function orderStripe(env: Env): OrderStripe | null {
           mode: 'payment',
           // Instant methods only (cards, with Apple Pay and Google Pay): a
           // delayed one such as a bank debit completes the session unpaid,
-          // and the order would be removed before the money arrived.
-          payment_method_types: ['card'],
+          // and the order would be removed before the money arrived. This
+          // narrows the owner's own payment method settings, so cards have
+          // to be on there.
+          allowed_payment_method_types: ['card'],
           line_items: checkout.lines.map((line) => ({
             quantity: line.quantity,
             price_data: {

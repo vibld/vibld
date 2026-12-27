@@ -150,6 +150,21 @@ describe('Checkout asks Stripe for no tax (L15)', () => {
   });
 });
 
+describe('the Checkout page that saves a card', () => {
+  it('offers cards and nothing else', async () => {
+    // Any other method has no card fingerprint, which is what limits a card
+    // to one account.
+    const { stripe, sessions } = fakeStripe();
+    await createCardSetupSession(
+      stripe,
+      new BillingStore(newDb()),
+      'user_1',
+      URLS,
+    );
+    assert.deepEqual(sessions[0]!.allowed_payment_method_types, ['card']);
+  });
+});
+
 function claim(code: string): Request {
   return new Request('https://app.vibld.com/api/referral/claim', {
     method: 'POST',
