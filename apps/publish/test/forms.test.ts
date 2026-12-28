@@ -458,6 +458,7 @@ describe('Turnstile on forms', () => {
       tagName: 'FORM',
       getAttribute: () => '/__vibld/forms/rsvp',
       appendChild: () => {},
+      querySelector: () => null,
       addEventListener: (_: string, listener: () => void) =>
         listeners.push(listener),
     });
@@ -490,6 +491,51 @@ describe('Turnstile on forms', () => {
     for (const listener of listeners) listener();
     for (const run of timers) run();
     assert.deepEqual(resets, [1, 2]);
+  });
+
+  it('puts the widget above the send button, not among the fields', () => {
+    const placed: string[] = [];
+    // A stand-in form: its button is a child, or shares a wrapper.
+    const form = (wrapped: boolean) => {
+      const node: Record<string, unknown> = {
+        tagName: 'FORM',
+        getAttribute: () => '/__vibld/forms/rsvp',
+        addEventListener: () => {},
+        appendChild: () => placed.push('end'),
+        insertBefore: () => placed.push('above the button'),
+      };
+      const wrapper = {
+        parentNode: node,
+        matches: () => false,
+        querySelector: () => ({}),
+      };
+      node.querySelector = () =>
+        wrapped
+          ? { parentNode: wrapper, matches: () => true }
+          : { parentNode: node, matches: () => true };
+      return node;
+    };
+    const page: Record<string, unknown> = {
+      location: { href: 'https://acme.vibld-preview.dev/' },
+      URL,
+      MutationObserver: class {
+        observe() {}
+      },
+      document: {
+        documentElement: {},
+        head: { appendChild: () => {} },
+        querySelectorAll: () => [form(false), form(true)],
+        createElement: () => ({ setAttribute: () => {}, style: {} }),
+      },
+    };
+    page.window = page;
+    runInNewContext(
+      formsLoader('k').replace(/^<script[^>]*>|<\/script>$/g, ''),
+      page,
+    );
+    page.turnstile = { render: () => 1 };
+    (page.__vibldTsReady as () => void)();
+    assert.deepEqual(placed, ['above the button', 'end']);
   });
 
   it('tells a plain post from a script', () => {

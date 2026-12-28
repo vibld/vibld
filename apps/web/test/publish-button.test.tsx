@@ -409,8 +409,13 @@ describe('publishing an accepted checkpoint', () => {
     await view.render(<PublishButton snapshot={snapshot('r2')} />);
     assert.doesNotMatch(
       view.container.textContent ?? '',
-      /my-site\.example/,
+      /Live at/,
       'it said the new checkpoint was live when only the old one was',
+    );
+    // The address stays, saying which version is on it.
+    assert.match(
+      view.container.textContent ?? '',
+      /my-site\.example\. It shows the last version you published\./,
     );
     view.unmount();
   });
@@ -818,6 +823,10 @@ describe('the publish button, per project', () => {
     assert.equal(view.slug(), null, 'asked for a slug it already has');
     assert.equal(view.label(), 'Republish');
     assert.ok(view.takeDownButton(), 'no way to take the site down');
+    assert.ok(
+      document.querySelector('a[href="https://bakery.vibld-preview.dev/"]'),
+      'the address of a live site is not shown',
+    );
 
     await view.click();
     assert.equal(calls()[0]?.body?.slug, 'bakery');

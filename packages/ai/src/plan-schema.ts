@@ -647,7 +647,8 @@ owner's Forms tab and emails them.
   {"forms":{"potluck":{"slots":{"field":"dish","options":{"Salad":4}}}}},
   that field a select or radio group with exactly those values. GET
   /__vibld/forms/<name>/slots returns {field, options:[{value, capacity,
-  taken, left}]}: disable a full choice, and render normally if it fails.
+  taken, left}]}: disable a full choice, reread after every send, even a
+  refused one, and render normally if it fails.
   Ask for an email field: vibld confirms the place by email.
 - Add no captcha; vibld adds one.
 

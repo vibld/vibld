@@ -181,8 +181,13 @@ export function PublishButton({
 }) {
   const [state, setState] = useState<PublishState>(() => initialState(site));
   const publishedUrl = state.phase === 'published' ? state.url : null;
+  /** Where the site is, kept past the publish that said so. */
+  const [siteUrl, setSiteUrl] = useState(site?.url ?? null);
   useEffect(() => {
-    if (publishedUrl) onPublished?.(publishedUrl);
+    if (publishedUrl) {
+      setSiteUrl(publishedUrl);
+      onPublished?.(publishedUrl);
+    }
     // Once per address: a parent that passes a new function each render
     // must not be told again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -590,6 +595,17 @@ export function PublishButton({
               supported: {state.skipped.join(', ')})
             </>
           ) : null}
+        </p>
+      ) : null}
+      {/* The address after a reload or a new checkpoint. It says which
+          version is up, so it never reads as though new work is live. */}
+      {state.phase === 'idle' && live && siteUrl ? (
+        <p className="pane-note">
+          Your site is at{' '}
+          <a href={siteUrl} target="_blank" rel="noreferrer">
+            {siteUrl}
+          </a>
+          . It shows the last version you published.
         </p>
       ) : null}
       {state.phase === 'checking' ? (
