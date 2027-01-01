@@ -47,11 +47,13 @@ files are its summary and change with it.
 - **Until the D318 test ends, vibld is a sign-up sheet and event page
   builder for volunteer organizers.** No new features; existing ones stay as
   they are. An exception needs a Chris card, as D328 was (D318, D328).
-- **Event pages and local service work wait for day 30** of the test, then
-  event pages go first if organizers show up (Chris card, 2026-12-19,
-  recorded as D330).
+- **Event pages and local service work wait for day 30** of the test
+  (2027-02-04), then event pages go first if organizers show up (Chris
+  card, 2026-12-19, recorded as D330; date from D332).
 - **The kill criteria are checked against production at days 30, 60 and 90**,
-  and missing one moves vibld to maintenance mode (D318).
+  counted from the first outreach send on 2027-01-05: 2027-02-04,
+  2027-03-06 and 2027-04-05. Missing one moves vibld to maintenance mode
+  (D318, D332).
 - **No revamp or rewrite of the general builder** (D318; both 2026-12-19
   councils were unanimous).
 - **Distribution before features.** Launch work comes ahead of product work

@@ -1291,6 +1291,18 @@ ordering and quote screens vibld's designs draw saved nothing.
   decision card D306, "Backlog all four").** Toast, the OpenTable Partner
   API, Mindbody and Reserve with Google each need a contract or approval.
 
+### Sign-up sheet test dates moved, 2026-12-31
+
+- **D332. The D318 checks count from the first outreach send (Chris,
+  2026-12-31: decision card, "Start January 5, move the check").** No
+  organizer had been contacted by day 12, so a day 30 miss would have said
+  nothing about demand. Chris sends the outreach notes from 2027-01-05,
+  about 10 a day. The checks move 17 days: day 30 is 2027-02-04, day 60 is
+  2027-03-06, day 90 is 2027-04-05. The kill criteria and the feature
+  freeze are unchanged, and the D330 holds run to 2027-02-04. The
+  outreach list is organizers across the US, not one region (Chris,
+  2026-12-31: decision card, "No, go nationwide only"). Amends D318.
+
 ### GitLab mirror retired, 2026-12-27
 
 - **D331. The GitLab mirror is retired (Chris, 2026-12-27: decision card,

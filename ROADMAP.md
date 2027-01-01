@@ -2,6 +2,16 @@
 
 The roadmap describes outcomes, not delivery dates. It follows the [accepted decisions](docs/decisions.md), the D and L series. The [implementation plan](docs/implementation-plan.md) orders the work and records release gates. GitHub milestones and issues hold execution status.
 
+## Now: the sign-up sheet test (D318, D332)
+
+Until the test ends, vibld is a sign-up sheet and event page builder for volunteer organizers, and the milestones below are frozen: no new features, and existing ones stay as they are ([PRODUCT.md](docs/PRODUCT.md), section 2). An exception needs Chris's decision, as D328 was.
+
+- Started 2026-12-19. The product half shipped in PRs 493 to 499 and 507: the /for/sign-up-sheets page, the sign-up sheet design, the organizer composer, places that close when full, confirmation emails with a cancel link, and a roster by shift. A live sign-up on production passed on 2026-12-27.
+- Outreach to organizers starts 2027-01-05, about 10 notes a day from Chris. The checks count from then (D332): day 30 is 2027-02-04, day 60 is 2027-03-06, day 90 is 2027-04-05.
+- Kill criteria (D318), checked against production: by day 30, at least 5 outside users who built and published; by day 60, at least 150 real visitors and at least 20% of sign-ups reaching a published site; by day 90, at least 25 published outside sites with a real form response and at least 3 payments. Missing one moves vibld to maintenance mode.
+- Held until day 30: event pages and local service work (D330). Event pages go first if organizers show up.
+- Not on the table during the test: a revamp of the general builder (D318), paid ads (D244), video generation (D324).
+
 ## Open-source launch (D79-D81)
 
 Decided 2026-09-30: new product work pauses until the open-source version is live. Live means all four of these, shipped in this order as each is proven:
@@ -63,7 +73,7 @@ Status: shipped: projects that keep their whole conversation and settings, follo
 
 Ship to an approved Cloudflare target, with deployment status, logs, rollback and environment/secret handling behind an adapter. Published sites can use the owner's own domain as well as a `vibld-preview.dev` name. Verify an independent static-hosting path. GitHub branch and PR support is already part of M1; broader existing-repository workflows follow as scoped developer use cases.
 
-Status: shipped: one-step publishing of a project to its own `<slug>.vibld-preview.dev` site, taking it down (`apps/publish`), and the owner's own domain on paid plans (D189). Not built: rolling back to an earlier published version, and an independent static-hosting path. Next: SEO for published sites (D194). Backlog: cookieless analytics (D195) and invite-only publishing (D196).
+Status: shipped: one-step publishing of a project to its own `<slug>.vibld-preview.dev` site, taking it down (`apps/publish`), and the owner's own domain on paid plans (D189). Also shipped: putting an earlier published version back (D219), SEO for published sites (D194) and invite-only sites (D196, D295). Not built: an independent static-hosting path. Backlog: cookieless analytics (D195).
 
 ## M4: One full-stack integration
 
@@ -82,7 +92,7 @@ Before the first integration: secure key entry, where the owner pastes a third-p
 
 Element selection, source mapping, text/style changes and responsive inspection. Changes continue to modify portable source code and use the validated patch workflow.
 
-Status: shipped: Select and Annotate on the live preview, located to a file and line and sent as part of the message (D188), and Desktop, Tablet and Phone widths (D192). Not built: direct text and style edits. Next: text editing without a model run (D209).
+Status: shipped: Select and Annotate on the live preview, located to a file and line and sent as part of the message (D188), and Desktop, Tablet and Phone widths (D192). Also shipped: text editing without a model run (D209). Not built: direct style edits.
 
 ## M6: Start from anything
 

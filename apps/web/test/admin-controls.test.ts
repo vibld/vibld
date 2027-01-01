@@ -346,7 +346,7 @@ describe('a gifted plan counts wherever a paid plan does', () => {
     const given = await w.call('/api/admin/user/gift', {
       userId: USER,
       tier: 'ship',
-      endsAt: '2026-12-31',
+      endsAt: '2099-12-31',
       reason: 'Launch partner',
     });
     assert.equal(given.status, 200);
