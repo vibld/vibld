@@ -28,14 +28,14 @@ export interface PaneGap {
 
 export const PANE_GAPS = {
   console: {
-    note: 'Generation lifecycle events. Sandbox execution exists; its process output is not piped here yet.',
+    note: 'The steps of each build. What the live preview itself prints is not shown here yet.',
     footerSentence:
-      'The console shows generation events, not output from a sandbox run.',
+      'The console shows the steps of each build, not what the live preview prints.',
   },
   problems: {
-    note: 'Validation findings for the staged project. Sandbox execution exists; its install, build and type errors are not reported here yet.',
+    note: 'What vibld found when it checked your project. Errors from the live preview are not shown here yet.',
     footerSentence:
-      'Problems shows validation findings for the staged project, not the install, build and type errors from a sandbox run.',
+      'Problems shows what vibld found when it checked your project, not errors from the live preview.',
   },
 } as const satisfies Record<string, PaneGap>;
 

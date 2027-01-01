@@ -3,6 +3,7 @@ import { Link, data, useLocation } from 'react-router';
 import type { Route } from './+types/use-case';
 import { PageHead } from '../components/SiteChrome';
 import { SiteMiniature } from '../components/SiteMiniature';
+import { builderUrlFor } from '../builder-link';
 import { DEMO_SITES } from '../demo-sites';
 import { examples } from '../examples';
 import { specLook } from '../looks';
@@ -42,10 +43,11 @@ export default function UseCase() {
         <div className="lb-wrap lb-uc">
           <div className="lb-uc__main">
             <h2>What you might ask for</h2>
+            <p>Pick one to open it in the builder, then change the details.</p>
             <ul className="lb-asks">
               {useCase.asks.map((ask) => (
                 <li key={ask}>
-                  <q>{ask}</q>
+                  <a href={builderUrlFor(ask)}>{ask}</a>
                 </li>
               ))}
             </ul>

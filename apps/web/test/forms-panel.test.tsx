@@ -91,6 +91,12 @@ describe('FormsPanel', () => {
     await act(async () => {
       remove.click();
     });
+    assert.notEqual(calls.at(-1)?.method, 'DELETE', 'asks first');
+    await act(async () => {
+      [...container.querySelectorAll('button')]
+        .find((button) => button.textContent === 'Delete response')!
+        .click();
+    });
     assert.deepEqual(calls.at(-1), {
       url: '/api/projects/p1/forms?id=b',
       method: 'DELETE',
@@ -410,6 +416,11 @@ describe('FormsPanel', () => {
     )!;
     await act(async () => {
       remove.click();
+    });
+    await act(async () => {
+      [...container.querySelectorAll('button')]
+        .find((button) => button.textContent === 'Delete response')!
+        .click();
     });
     assert.equal(urls.at(-1), 'GET /api/projects/p1/forms');
     assert.equal(

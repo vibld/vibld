@@ -21,10 +21,23 @@ describe('the "Built with vibld" badge (D237)', () => {
   });
 
   it('is one well-formed link with its style quoted inside its attribute', () => {
-    assert.match(BADGE_HTML, new RegExp(`^<a id="${BADGE_ID}" `));
+    assert.match(BADGE_HTML, new RegExp(`</style><a id="${BADGE_ID}" `));
     const style = /style="([^"]*)"/.exec(BADGE_HTML)?.[1] ?? '';
     assert.match(style, /position:fixed/);
     assert.equal(BADGE_HTML.split('"').length % 2, 1);
     assert.match(BADGE_HTML, /rel="noopener"/);
+  });
+
+  it('follows the page on a phone and takes no room in it (D333)', () => {
+    const phone = /@media \(max-width:640px\)\{#vibld-badge\{(.*?)\}\}/.exec(
+      BADGE_HTML,
+    )?.[1];
+    assert.ok(phone);
+    const rules = phone.split(';');
+    assert.ok(rules.includes('position:static!important'));
+    // 16 above, 28 tall and 44 back: no height added to a flex or grid body.
+    assert.ok(rules.includes('height:28px!important'));
+    assert.ok(rules.includes('margin-block:16px -44px!important'));
+    for (const rule of rules) assert.match(rule, /!important$/);
   });
 });

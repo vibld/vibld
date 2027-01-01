@@ -9,7 +9,8 @@
  *
  * A small link fixed to the bottom corner, styled inline in full so the
  * site's own CSS cannot hide it or lay it out wrongly, and above the site's
- * own layers. Nothing is loaded for it: no script, font or image.
+ * own layers. On a phone it sits centered after the page instead (D333):
+ * fixed there, it covered the text and buttons beneath it. Nothing is loaded for it: no script, font or image.
  */
 
 /** The badge's element id, which also marks a page that already has one. */
@@ -36,7 +37,36 @@ const STYLE = [
   'cursor:pointer',
 ].join(';');
 
-export const BADGE_HTML = `<a id="${BADGE_ID}" href="${BADGE_HREF}" target="_blank" rel="noopener" style="${STYLE}">Built with vibld</a>`;
+/**
+ * Over the inline style, so each needs `!important`.
+ *
+ * The badge is a child of the site's own `body`, which may be a block, a
+ * grid or a flex box either way. So it takes no room in any of them: its
+ * margins cancel its size, and it hangs below the page's end. Every one of
+ * those layouts can put it at the end edge (`float` in a block, the `self`
+ * properties in the rest), and the margins then bring it back to the middle.
+ */
+const PHONE_STYLE = `@media (max-width:640px){#${BADGE_ID}{${[
+  'position:static',
+  'display:block',
+  'box-sizing:border-box',
+  'width:120px',
+  'height:28px',
+  'text-align:center',
+  'white-space:nowrap',
+  'flex:none',
+  'float:right',
+  'float:inline-end',
+  'clear:both',
+  'align-self:flex-end',
+  'justify-self:end',
+  'margin-block:16px -44px',
+  'margin-inline:calc(-50% - 60px) calc(50% - 60px)',
+]
+  .map((rule) => `${rule}!important`)
+  .join(';')}}}`;
+
+export const BADGE_HTML = `<style>${PHONE_STYLE}</style><a id="${BADGE_ID}" href="${BADGE_HREF}" target="_blank" rel="noopener" style="${STYLE}">Built with vibld</a>`;
 
 /**
  * The page with the badge as the last thing in its body, before the last

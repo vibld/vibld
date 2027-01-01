@@ -155,6 +155,12 @@ function readFilters(params: URLSearchParams): Filters {
   };
 }
 
+/** What people call a design that its own words leave out. */
+const ALSO_KNOWN_AS: Record<string, string> = {
+  'linden-creek-cleanup':
+    'signup potluck snack bake sale food drive fundraiser event',
+};
+
 export function matches(card: TemplateCard, f: Filters): boolean {
   if (
     f.screen &&
@@ -181,6 +187,7 @@ export function matches(card: TemplateCard, f: Filters): boolean {
       ),
       ...card.screenTypes,
       ...card.faces.map((face) => face.family),
+      ALSO_KNOWN_AS[card.id] ?? '',
     ]
       .join(' ')
       .toLowerCase();

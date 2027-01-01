@@ -489,7 +489,7 @@ export function PublishButton({
             </>
           ) : decision.rollbackOf !== undefined ? (
             <>
-              Put checkpoint <code>{decision.revision}</code>, first published{' '}
+              Put version <code>{decision.revision}</code>, first published{' '}
               {new Date(decision.rollbackOf).toLocaleString()}, back at{' '}
               <strong>{decision.slug}</strong>
               {decision.replacing ? ', replacing what is live now' : ''}. Your
@@ -498,7 +498,7 @@ export function PublishButton({
           ) : (
             <>
               {decision.replacing ? 'Replace what is live at ' : 'Publish '}
-              <strong>{decision.slug}</strong> with checkpoint{' '}
+              <strong>{decision.slug}</strong> with version{' '}
               <code>{decision.revision}</code>. Anyone with the address can read
               it.
             </>
@@ -512,7 +512,7 @@ export function PublishButton({
           {decision.act === 'takedown'
             ? `Take down ${decision.slug}`
             : decision.rollbackOf !== undefined
-              ? `Put back ${decision.revision}`
+              ? 'Put it back'
               : `${decision.replacing ? 'Replace' : 'Publish'} ${decision.slug}`}
         </button>
         <button type="button" className="chip" onClick={withdraw}>

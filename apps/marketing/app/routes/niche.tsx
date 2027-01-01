@@ -1,6 +1,7 @@
 import { Link, data, useLoaderData } from 'react-router';
 
 import { PageHead } from '../components/SiteChrome';
+import { builderUrlFor } from '../builder-link';
 import { NICHES, nicheFor } from '../niches';
 import { SITE, metaFor } from '../site';
 import { TemplateCardView, type TemplateCard } from './templates';
@@ -122,10 +123,11 @@ export default function Niche() {
         <div className="lb-wrap lb-uc">
           <div className="lb-uc__main">
             <h2>What you might ask for</h2>
+            <p>Pick one to open it in the builder, then change the details.</p>
             <ul className="lb-asks">
               {niche.asks.map((ask) => (
                 <li key={ask}>
-                  <q>{ask}</q>
+                  <a href={builderUrlFor(ask)}>{ask}</a>
                 </li>
               ))}
             </ul>

@@ -1305,6 +1305,14 @@ ordering and quote screens vibld's designs draw saved nothing.
 
 ### GitLab mirror retired, 2026-12-27
 
+- **D333. Repairs to the sign-up sheet path from the 2026-12-21 QC review
+  (Claude, 2026-12-31, under docs/PRODUCT.md and docs/DESIGN.md).** The same
+  answers sent twice to a sign-up sheet take one place, where an address was
+  given and every answer matches; a different name with the same address is
+  still a second person. On screens up to 640px wide, the "Built with vibld"
+  badge (D237) follows the page instead of being fixed over it, because it
+  covered text and buttons. It is still on every page unless the owner
+  switches it off. Removing a response asks first.
 - **D331. The GitLab mirror is retired (Chris, 2026-12-27: decision card,
   "Retire mirror").** `.github/workflows/mirror-gitlab.yml` is removed. Its
   `GITLAB_MIRROR_TOKEN` secret was never set, so it failed on every merge

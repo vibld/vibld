@@ -233,6 +233,36 @@ describe('forms on a published site (D281)', () => {
     assert.equal(none.status, 404);
   });
 
+  it('takes one place for the same sign-up sent twice (D333)', async () => {
+    const env = newEnv();
+    await publish(env);
+    const send = (body: Record<string, string>) =>
+      worker.fetch(post('/__vibld/forms/potluck', body), env);
+    const ada = { name: 'Ada', email: 'ada@example.org', dish: 'Main' };
+    const first = (await (await send(ada)).json()) as { id: string };
+    const again = await send(ada);
+    assert.equal(again.status, 200);
+    assert.deepEqual(await again.json(), { ok: true, id: first.id });
+    assert.equal((await rows(env)).length, 1);
+
+    // Someone else with the same address is a second person.
+    assert.equal((await send({ ...ada, name: 'Bo' })).status, 200);
+    assert.equal((await rows(env)).length, 2);
+
+    // A resend is still a success once the shift has filled.
+    assert.equal((await send(ada)).status, 200);
+    assert.equal((await send({ ...ada, name: 'Cy' })).status, 409);
+    assert.equal((await rows(env)).length, 2);
+
+    // Without an address, two matching answers may be two people.
+    const env2 = newEnv();
+    await publish(env2);
+    const guest = { name: 'Guest', dish: 'Main' };
+    for (let i = 0; i < 2; i++)
+      await worker.fetch(post('/__vibld/forms/potluck', guest), env2);
+    assert.equal((await rows(env2)).length, 2);
+  });
+
   it('queues a confirmation for a sign-up with an address, and its link gives the place back (D328)', async () => {
     const env = newEnv();
     await publish(env);

@@ -192,7 +192,7 @@ describe('between the build and the live preview', () => {
       sandboxWith({ status: 'installing' }),
     );
     assert.ok(view.text().includes(DRAFT_BUILT_LABEL));
-    assert.match(view.text(), /Installing dependencies/);
+    assert.match(view.text(), /Installing your app/);
     view.unmount();
   });
 

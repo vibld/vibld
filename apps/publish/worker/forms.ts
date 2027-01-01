@@ -353,6 +353,13 @@ async function handleSubmit(
     slot = chosen.slot;
   }
 
+  // The same answers sent twice take one place (D333): a second press of the
+  // button, or a resend after a slow reply. Only where an address was given,
+  // and only when every answer matches, so one parent can still sign up two
+  // children. A canceled response has no slot, so signing up again works.
+  const data = JSON.stringify(read.data);
+  const once = slot !== null && visitorEmail(read.data) !== null;
+
   const id = (deps.newId ?? (() => crypto.randomUUID()))();
   const createdAt = (deps.now?.() ?? new Date()).toISOString();
   const written = await env.DB.prepare(
@@ -363,20 +370,34 @@ async function handleSubmit(
         AND (?5 IS NULL OR (
               SELECT COUNT(*) FROM form_submissions
                WHERE project_id = ?2 AND form = ?3 AND slot = ?5
-            ) < ?8)`,
+            ) < ?8)
+        AND (?9 = 0 OR NOT EXISTS (
+              SELECT 1 FROM form_submissions
+               WHERE project_id = ?2 AND form = ?3 AND slot = ?5 AND data = ?4
+            ))`,
   )
     .bind(
       id,
       site.projectId,
       form,
-      JSON.stringify(read.data),
+      data,
       slot?.value ?? null,
       createdAt,
       MAX_STORED_SUBMISSIONS,
       slot?.capacity ?? 0,
+      once ? 1 : 0,
     )
     .run();
   if (written.meta.changes === 0) {
+    if (slot && once) {
+      const earlier = await env.DB.prepare(
+        `SELECT id FROM form_submissions
+          WHERE project_id = ?1 AND form = ?2 AND slot = ?3 AND data = ?4`,
+      )
+        .bind(site.projectId, form, slot.value, data)
+        .first<{ id: string }>();
+      if (earlier) return done(earlier.id);
+    }
     if (slot) {
       const taken = await takenPerSlot(env.DB, site.projectId, form);
       if ((taken.get(slot.value) ?? 0) >= slot.capacity) {

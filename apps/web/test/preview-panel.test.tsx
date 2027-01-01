@@ -159,7 +159,7 @@ describe('the preview, as it is actually wired', () => {
     );
 
     assert.doesNotMatch(view.text(), /not the one accepted since/);
-    assert.match(view.text(), /Installing dependencies/);
+    assert.match(view.text(), /Installing your app/);
     view.unmount();
   });
 

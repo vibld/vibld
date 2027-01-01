@@ -523,6 +523,10 @@ export function LiveBuild({ children }: { children: ReactNode }) {
   );
 }
 
+function isSuggestion(text: string): boolean {
+  return DEMO_SITE_IDS.some((id) => DEMO_SITES[id].prompt === text);
+}
+
 /**
  * "Or describe what you need", and the suggestions under it.
  *
@@ -584,7 +588,7 @@ export function AskForm() {
       <div
         className="lb-sugg"
         role="group"
-        aria-label="Suggestions. Each one starts the demonstration below."
+        aria-label="Suggestions. Each one fills in a request and starts the demonstration below."
       >
         <span className="lb-sugg__label" aria-hidden="true">
           Try
@@ -595,7 +599,15 @@ export function AskForm() {
             type="button"
             className="lb-sug"
             aria-pressed={state.site === id}
-            onClick={() => build(id)}
+            onClick={() => {
+              // Never over words somebody typed themselves.
+              setValue((typed) =>
+                typed.trim() === '' || isSuggestion(typed)
+                  ? DEMO_SITES[id].prompt
+                  : typed,
+              );
+              build(id);
+            }}
           >
             <i
               aria-hidden="true"

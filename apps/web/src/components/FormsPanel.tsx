@@ -106,6 +106,8 @@ export function FormsPanel({
   // The paid order waiting on the owner's yes before canceling refunds it
   // (D317). Asked in the page, beside the order, not with confirm().
   const [refunding, setRefunding] = useState<string | null>(null);
+  // The response being asked about before it is deleted.
+  const [removing, setRemoving] = useState<string | null>(null);
   // The filter the list on screen is for, so a page of older responses
   // asked for under another filter is dropped rather than appended.
   const filter = `${form ?? ''}|${status ?? ''}`;
@@ -262,6 +264,7 @@ export function FormsPanel({
   async function remove(submission: FormSubmissionView) {
     if (!projectId) return;
     setRefunding(null);
+    setRemoving(null);
     setBusy(true);
     setNote(null);
     const result = await removeFormResponses(projectId, {
@@ -524,14 +527,39 @@ export function FormsPanel({
                       </button>
                     </div>
                   ) : null}
-                  <button
-                    type="button"
-                    className="chip"
-                    disabled={busy}
-                    onClick={() => void remove(submission)}
-                  >
-                    Remove
-                  </button>
+                  {removing === submission.id ? (
+                    <div className="forms-inbox__confirm" role="group">
+                      <p>
+                        This deletes the response for good. On a sign-up sheet
+                        it also opens the place again.
+                      </p>
+                      <button
+                        type="button"
+                        className="chip"
+                        disabled={busy}
+                        onClick={() => void remove(submission)}
+                      >
+                        Delete response
+                      </button>{' '}
+                      <button
+                        type="button"
+                        className="chip"
+                        disabled={busy}
+                        onClick={() => setRemoving(null)}
+                      >
+                        Keep it
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      className="chip"
+                      disabled={busy}
+                      onClick={() => setRemoving(submission.id)}
+                    >
+                      Remove
+                    </button>
+                  )}
                 </li>
               ))}
             </ul>

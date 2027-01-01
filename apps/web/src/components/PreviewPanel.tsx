@@ -33,13 +33,13 @@ function describeStatus(
   }
   switch (status.status) {
     case 'queued':
-      return `Queued for a sandbox (position ${status.position})…`;
+      return `Waiting for a free preview (number ${status.position} in line)…`;
     case 'ready-to-start':
-      return 'Waiting for a sandbox…';
+      return 'Waiting for a free preview…';
     case 'installing':
-      return 'Installing dependencies…';
+      return 'Installing your app…';
     case 'starting':
-      return 'Starting the dev server…';
+      return 'Starting your app…';
     case 'ready':
       return null; // The frame itself is the status, once it is up.
     case 'failed':
@@ -254,10 +254,7 @@ export function PreviewPanel({
         <>
           <p className="preview__notice">
             <strong>Quick mock.</strong> Static HTML from the plan, with no code
-            run.{' '}
-            {inBrowser
-              ? 'Run the live preview for the real app.'
-              : 'Run it in the sandbox for the real app.'}
+            run. Run the live preview for the real app.
           </p>
           <iframe
             className="preview__frame"
@@ -314,7 +311,7 @@ export function PreviewPanel({
               <p className="preview__empty-text">
                 {inBrowser
                   ? 'Bundles your app in this browser, so you can click through it.'
-                  : 'Installs and starts your app in a private sandbox, so you can click through it.'}
+                  : 'Installs and starts a private copy of your app, so you can click through it.'}
               </p>
               <button
                 type="button"
@@ -393,7 +390,7 @@ export function PreviewPanel({
           */}
           {sandbox.stopError ? (
             <p className="pane-note pane-note--error" role="alert">
-              The sandbox may still be running: the stop could not be confirmed.{' '}
+              The preview may still be running: the stop could not be confirmed.{' '}
               {sandbox.stopError}
             </p>
           ) : null}

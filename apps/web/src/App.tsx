@@ -461,11 +461,11 @@ function Builder() {
       */}
       <footer className="shell__footer">
         <details className="runstats">
-          <summary className="runstats__summary">Run stats</summary>
+          <summary className="runstats__summary">Build details</summary>
           <span className="runstats__figures">
-            Runs: {state.runCount} · Provider:{' '}
-            {state.providerId ?? 'not run yet'} · Model tokens:{' '}
-            {usage.modelInputTokens} in / {usage.modelOutputTokens} out
+            Builds: {state.runCount} · Model provider:{' '}
+            {state.providerId ?? 'not used yet'} · Tokens:{' '}
+            {usage.modelInputTokens} read, {usage.modelOutputTokens} written
           </span>
           {/*
             Inside the fold since 2026-09-28: a paragraph of caveats along
