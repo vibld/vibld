@@ -244,8 +244,8 @@ importers:
         version: link:../../packages/core
     devDependencies:
       '@cloudflare/workers-types':
-        specifier: 5.20260925.1
-        version: 5.20260925.1
+        specifier: 5.20261209.1
+        version: 5.20261209.1
       '@types/node':
         specifier: 26.6.2
         version: 26.6.2
@@ -266,8 +266,8 @@ importers:
         version: link:../../packages/security-headers
     devDependencies:
       '@cloudflare/workers-types':
-        specifier: 5.20260925.1
-        version: 5.20260925.1
+        specifier: 5.20261209.1
+        version: 5.20261209.1
       '@types/node':
         specifier: 26.6.2
         version: 26.6.2
@@ -516,8 +516,8 @@ packages:
       '@xterm/xterm':
         optional: true
 
-  '@cloudflare/workers-types@5.20260925.1':
-    resolution: {integrity: sha512-E/Z3J8CzyNk0sinBu8g/1HjMCViSxG1kd/ARL8nzieSEdqtYZmgdnhlXbi95xyc3oetTwBR/r604/EuwuP6cnQ==}
+  '@cloudflare/workers-types@5.20261209.1':
+    resolution: {integrity: sha512-lyB8jCoYY+hnnM3XbPmey85OtcSvzPdsakwi5ry5BYhoFUKAijYEncYPtzLYaRj1wYFrMzzozr6DzcGDsN0KAA==}
 
   '@emnapi/core@2.0.0-beta.2':
     resolution: {integrity: sha512-MzCVoWtcg4Pm2B3je5mMvYMvj3MmBKw+fU7vbsJc9/iT8ip6/eYIHo/Dsm/mr+wsHB6SEyJDuxB09Yy6r/8+4A==}
@@ -2316,7 +2316,7 @@ snapshots:
       capnweb: 0.8.0
       hono: 4.13.28
 
-  '@cloudflare/workers-types@5.20260925.1': {}
+  '@cloudflare/workers-types@5.20261209.1': {}
 
   '@emnapi/core@2.0.0-beta.2':
     dependencies:
