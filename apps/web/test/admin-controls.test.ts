@@ -341,7 +341,9 @@ describe('a gifted plan counts wherever a paid plan does', () => {
     STRIPE_WEBHOOK_SECRET: 'whsec_x',
   });
 
-  it('decides the models, the allowance and the project limit', async () => {
+  it('decides the models, the allowance and the project limit', async (t) => {
+    // The routes below read the real clock, and the gift has a last day.
+    t.mock.timers.enable({ apis: ['Date'], now: at });
     const w = world();
     const given = await w.call('/api/admin/user/gift', {
       userId: USER,

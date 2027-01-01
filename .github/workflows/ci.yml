@@ -259,11 +259,36 @@ jobs:
       # As infrastructure/vps runs it on a server (D141): the proxy ends TLS
       # and the Workers listen on 127.0.0.1 only. The domains are made up,
       # so no certificate is issued and the proxy's own one is accepted.
+      #
+      # Something on GitHub's runners now and then holds port 443, and the
+      # proxy then never starts. So it listens on 10443 here, and curl is
+      # sent there with the address a browser would use.
       - name: Start it behind the server's proxy
         run: |
           docker rm --force vibld-one-port
           printf 'VIBLD_DOMAIN=build.vibld.test\nVIBLD_PREVIEW_DOMAIN=vibld-preview.test\nCF_DNS_API_TOKEN=not-a-real-token\n' >> .env
-          docker compose -f docker-compose.yml -f infrastructure/vps/compose.yml up --detach
+          compose='docker compose -f docker-compose.yml -f infrastructure/vps/compose.yml'
+          # A server sets no port, and the proxy listens on 443 there.
+          $compose config | grep -e '--entrypoints.websecure.address=:443$'
+          # What holds 443 on this runner, if anything does.
+          sudo ss --tcp --all --numeric --processes 'sport = :443'
+          echo 'VIBLD_HTTPS_PORT=10443' >> .env
+          $compose up --detach
+          # Compose returns once the proxy's container has started, whether
+          # or not the proxy could open its port. Wait until it listens; if
+          # it never does, show its log and what holds the port.
+          listening=no
+          for n in $(seq 1 60); do
+            if sudo ss --tcp --listening --numeric --processes 'sport = :10443' | grep --quiet traefik; then listening=yes; break; fi
+            sleep 1
+          done
+          if [ "$listening" = no ]; then
+            echo 'the proxy never listened on 10443'
+            $compose logs --no-color proxy | tail -n 20
+            sudo ss --tcp --all --numeric --processes 'sport = :10443'
+            exit 1
+          fi
+          echo 'the proxy listens on 10443'
           # The server's firewall rules apply, and applying them twice adds
           # nothing.
           sudo infrastructure/vps/firewall.sh
@@ -282,8 +307,8 @@ jobs:
           node docker/smoke.mjs 900
           # Through the proxy, as a browser would: https, the builder's own
           # origin, and a session cookie marked Secure.
-          resolve='--resolve build.vibld.test:443:127.0.0.1 --resolve 8080-x-y.vibld-preview.test:443:127.0.0.1'
-          curl --silent --show-error --insecure $resolve --dump-header headers.txt --output /dev/null \
+          via='--connect-to ::127.0.0.1:10443'
+          curl --silent --show-error --insecure $via --dump-header headers.txt --output /dev/null \
             --request POST https://build.vibld.test/api/owner/session \
             --header 'content-type: application/json' --header 'origin: https://build.vibld.test' \
             --data "{\"password\":\"$VIBLD_OWNER_PASSWORD\"}"
@@ -292,7 +317,7 @@ jobs:
           echo 'the owner signs in through the proxy'
           # Any other host goes to the preview Worker, which knows no such
           # preview.
-          status=$(curl --silent --insecure $resolve --output /dev/null --write-out '%{http_code}' https://8080-x-y.vibld-preview.test/)
+          status=$(curl --silent --insecure $via --output /dev/null --write-out '%{http_code}' https://8080-x-y.vibld-preview.test/)
           echo "an unknown preview answers $status"
           [ "$status" -ge 400 ] && [ "$status" -lt 500 ]
           # And nothing answers on the Workers' ports from outside the server.
@@ -310,7 +335,7 @@ jobs:
           # 45 attempts are refused in either case.
           limited=no
           for n in $(seq 1 45); do
-            status=$(curl --silent --insecure $resolve --output /dev/null --write-out '%{http_code}' \
+            status=$(curl --silent --insecure $via --output /dev/null --write-out '%{http_code}' \
               --request POST https://build.vibld.test/api/owner/session \
               --header 'content-type: application/json' --header 'origin: https://build.vibld.test' \
               --header "cf-connecting-ip: 198.51.100.$n" --data '{"password":"wrong"}')

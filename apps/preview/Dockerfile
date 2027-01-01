@@ -1,7 +1,7 @@
 # Cloudflare's own published Sandbox SDK image (Node + npm, cloudflared,
 # the container-side sandbox server) -- version-matched to the
 # @cloudflare/sandbox npm dependency in package.json. Bump both together.
-FROM docker.io/cloudflare/sandbox:0.12.10
+FROM docker.io/cloudflare/sandbox:0.12.14
 
 # The generation stack, already installed (D74). Every preview used to
 # start with a cold `npm install` of the same hundred-odd packages, which

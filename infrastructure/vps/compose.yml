@@ -27,7 +27,10 @@ services:
       - --entrypoints.web.address=:80
       - --entrypoints.web.http.redirections.entrypoint.to=websecure
       - --entrypoints.web.http.redirections.entrypoint.scheme=https
-      - --entrypoints.websecure.address=:443
+      # 443 on a server. CI sets another port, since something on its
+      # runners sometimes holds 443. It is no setting for a server: the
+      # builder's address has no port in it.
+      - --entrypoints.websecure.address=:${VIBLD_HTTPS_PORT:-443}
       - --providers.file.filename=/etc/traefik/vibld.yml
       - --certificatesresolvers.http.acme.httpchallenge.entrypoint=web
       - --certificatesresolvers.http.acme.storage=/certs/http.json
