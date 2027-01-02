@@ -11,6 +11,7 @@ import {
   normalizeCssValue,
 } from '../src/design-checks.ts';
 import { renderDesignMd } from '../src/design-spec.ts';
+import { IMAGELESS_SPACE_RULE } from '../src/stock-photos.ts';
 import { SPEC } from './fixtures/design-spec.ts';
 
 /**
@@ -9714,6 +9715,18 @@ describe('media the page references', () => {
     });
     assert.equal(report.errors.length, 2);
     assert.match(report.errors[0]!.detail, /library is empty/);
+  });
+
+  it('gives the advice the build had, not to paint the space', () => {
+    const detail = (mediaPaths: string[]) =>
+      checkDesign(withVideo('/media/loop.mp4'), { mediaPaths }).errors[0]!
+        .detail;
+    const instead = IMAGELESS_SPACE_RULE.split(' Unless ')[0]!;
+    assert.match(instead, /^compose the space in CSS from type/);
+    assert.ok(detail([]).endsWith(`Take it out and ${instead}`));
+    assert.ok(
+      detail(['media/other.mp4']).endsWith(`Use one of those, or ${instead}`),
+    );
   });
 
   it('leaves alone a /media/ path inside another URL, or one the project ships', () => {

@@ -1,3 +1,5 @@
+import { withoutFacts } from '../generation/organizer-facts.ts';
+
 /**
  * A request that starts from a template's design (D328).
  *
@@ -58,4 +60,17 @@ export function splitDesign(
     words: request.slice(0, start).trim(),
     name: request.slice(start + JOIN_BEFORE.length, end),
   };
+}
+
+/**
+ * What a request is about, for the stock photo search: the person's own
+ * words, or the design where they wrote none. The lines vibld adds between
+ * and after them are about neither: with those searched too, a design sent
+ * on its own looked for photos of "below names dates".
+ */
+export function requestSubject(request: string): string {
+  const words = withoutFacts(splitDesign(request)?.words ?? request);
+  if (words) return words;
+  const join = request.indexOf(JOIN_AFTER);
+  return join < 0 ? '' : request.slice(join + JOIN_AFTER.length).trim();
 }

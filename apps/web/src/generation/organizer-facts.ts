@@ -98,6 +98,8 @@ export function guessFacts(request: string): OrganizerFacts {
   };
 }
 
+const FACTS_HEADING = 'Use these facts exactly as given:';
+
 /**
  * The request with the facts after it, in words the model reads as given
  * rather than as something to invent. A blank field is left out, so the
@@ -114,5 +116,11 @@ export function withFacts(request: string, facts: OrganizerFacts): string {
     .filter(([, value]) => value.length > 0)
     .map(([label, value]) => `- ${label}: ${value}`);
   if (lines.length === 0) return request;
-  return `${request.trimEnd()}\n\nUse these facts exactly as given:\n${lines.join('\n')}`.trimStart();
+  return `${request.trimEnd()}\n\n${FACTS_HEADING}\n${lines.join('\n')}`.trimStart();
+}
+
+/** The request without the facts `withFacts` put after it. */
+export function withoutFacts(request: string): string {
+  const at = request.lastIndexOf(`${FACTS_HEADING}\n- `);
+  return at < 0 ? request : request.slice(0, at).trimEnd();
 }

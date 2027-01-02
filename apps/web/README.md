@@ -1936,10 +1936,12 @@ The builder's side is `src/components/MediaLibrary.tsx`.
 A first build whose library is empty is offered up to eight stock photos of
 its subject (`stock-photos.ts` in `@vibld/ai`), hotlinked by the URL the
 service returned and credited beside the photo or in the footer. The query
-is the request's first few subject words, leaving out names. Unsplash is
-asked first; Pexels when Unsplash finds none or refuses (its spent hourly
-allowance answers 403). Each needs its own Worker secret,
-`UNSPLASH_ACCESS_KEY` or `PEXELS_API_KEY`, and either alone works.
+is the request's first few subject words, leaving out names: the person's
+own words, or the brief of the design they started from where they wrote
+none (`requestSubject`). Unsplash is asked first; Pexels when Unsplash finds
+none or refuses (its spent hourly allowance answers 403). Each needs its own
+Worker secret, `UNSPLASH_ACCESS_KEY` or `PEXELS_API_KEY`, and either alone
+works.
 `deploy-web-preview.yml` syncs whichever the `preview` environment holds.
 With neither, the build paints its images in CSS as before. Once a build
 is over, each Unsplash photo the project kept is reported to that photo's

@@ -191,6 +191,7 @@ import {
 } from './entitlement.ts';
 import type { Tier } from './entitlement.ts';
 import { securedApp } from '../src/crawling.ts';
+import { requestSubject } from '../src/templates/design-request.ts';
 import {
   KEEPALIVE_COMMENT,
   STREAM_HEADERS,
@@ -1840,12 +1841,13 @@ async function handlePlan(
   // allowance. A search that finds none or fails leaves the build as it was.
   let stockPhotos: StockPhoto[] | undefined;
   if (!parsed.value.baseRevision && (!media || media.length === 0)) {
-    const found = await findStockPhotos(parsed.value.prompt, env).catch(
-      (error: unknown) => {
-        console.error('stock photo search failed', error);
-        return null;
-      },
-    );
+    const found = await findStockPhotos(
+      requestSubject(parsed.value.prompt),
+      env,
+    ).catch((error: unknown) => {
+      console.error('stock photo search failed', error);
+      return null;
+    });
     for (const miss of found?.misses ?? []) {
       console.warn(`stock photos: ${miss.source} gave none (${miss.reason})`);
     }

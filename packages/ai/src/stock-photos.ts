@@ -113,6 +113,31 @@ const ARRANGEMENT_WORDS = new Set([
   'questions',
 ]);
 
+/** How long a shift or the page is, as a phrase ("two-hour", "2 hours"). */
+const LENGTH =
+  /\b(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|twelve|half|full|all)[- ](?:minute|hour|day|week|page)s?\b(?!-)/gi;
+
+/**
+ * Whether one of those words is part of the subject's name where it stands:
+ * a slot car, a stick shift, or a sports meet. "Volunteers meet at the gate"
+ * is the verb, so a plural before "meet" is not a name ("gymnastics" is).
+ */
+function namesSubject(
+  word: string,
+  subject: string | undefined,
+  before: string,
+  after: string,
+): boolean {
+  if (word === 'slot') return /^ (?:cars?|machines?)\b/i.test(after);
+  if (word === 'shift') return /\bstick $/i.test(before);
+  return (
+    word === 'meet' &&
+    subject !== undefined &&
+    !/(?:[^c]s|people|children)$/.test(subject) &&
+    before.toLowerCase().endsWith(`${subject} `)
+  );
+}
+
 /** How many words a query is made of. */
 const QUERY_WORDS = 3;
 
@@ -133,7 +158,10 @@ export function stockPhotoQuery(prompt: string): string | null {
   const words: string[] = [];
   const pattern = /[A-Za-z][A-Za-z'-]*|[.!?]+/g;
   let sentenceStart = true;
-  const text = prompt.slice(0, 600).replace(SIGN_UP_PHRASE, 'page');
+  const text = prompt
+    .slice(0, 600)
+    .replace(SIGN_UP_PHRASE, 'page')
+    .replace(LENGTH, 'page');
   for (const match of text.matchAll(pattern)) {
     const token = match[0];
     if (/^[.!?]+$/.test(token)) {
@@ -161,7 +189,13 @@ export function stockPhotoQuery(prompt: string): string | null {
       FORM_WORDS.has(word) ||
       MONTHS.has(word) ||
       PAGE_WORDS.has(word) ||
-      ARRANGEMENT_WORDS.has(word) ||
+      (ARRANGEMENT_WORDS.has(word) &&
+        !namesSubject(
+          word,
+          words.at(-1),
+          text.slice(0, match.index),
+          text.slice(match.index + token.length),
+        )) ||
       words.includes(word)
     ) {
       continue;
@@ -431,14 +465,21 @@ export const MEDIA_PLACEMENT_RULE =
   "Where a photo or video carries a section, its background is the color at the media's edges, and the copy sits in the media's empty zone: move the media (object-position, a 110-120% oversize), never shrink the text. Protect text over an image with a soft text-shadow or gradient, never a flat 50% black wash. At the phone breakpoint, re-aim object-position at the subject or move the media below the copy.";
 
 /**
+ * What to put where there is no photo or footage, as the rule below starts
+ * and as a repair says it for each missing file (`design-checks.ts`).
+ */
+export const IMAGELESS_SPACE =
+  'compose the space in CSS from type, color, texture and abstract shape instead, or lay the section out without a picture.';
+
+/**
  * What fills an image space that no photo or footage fills. "Paint it in
  * CSS" alone drew scenes out of rounded boxes: a real build of a park
  * cleanup sign-up sheet opened on trees whose tops floated above their
  * trunks (QC of 2026-12-22). A request that asks for an illustration still
- * gets one (`figures.ts`).
+ * gets one. It rarely uses that word: a figure is asked for as "an isometric
+ * kiosk" (`figures.ts`), and a follow-up as "add a boat beside it".
  */
-export const IMAGELESS_SPACE_RULE =
-  'compose the space in CSS from type, color, texture and abstract shape instead, or lay the section out without a picture. Unless the request asks for an illustration, never build a picture of a real thing (trees, hills, a building, a person, food, an animal) out of CSS shapes or hand-written SVG: it comes out crude.';
+export const IMAGELESS_SPACE_RULE = `${IMAGELESS_SPACE} Unless the request asks for an illustration, never build a picture of a real thing (trees, hills, a building, a person, food, an animal) out of CSS shapes or hand-written SVG: it comes out crude. A request for a drawing or an interactive figure, or to change one the project already has, asks for an illustration.`;
 
 /**
  * What a build is told about the photos found for it, or null when there

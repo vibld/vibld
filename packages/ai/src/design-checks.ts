@@ -22,7 +22,11 @@ import { motionCoverage } from './motion-syntax.ts';
 import { findSecrets } from './secrets.ts';
 import type { MotionBindings } from './motion-syntax.ts';
 import { dialectOf, expressionEnds, scriptSyntax } from './script-syntax.ts';
-import { stockCredit, uncreditedStockPhotos } from './stock-photos.ts';
+import {
+  IMAGELESS_SPACE,
+  stockCredit,
+  uncreditedStockPhotos,
+} from './stock-photos.ts';
 import type { StockPhoto } from './stock-photos.ts';
 import type { ScriptDialect, ScriptSyntax } from './script-syntax.ts';
 
@@ -10238,16 +10242,16 @@ function mediaFindings(
       ),
     ].map((match) => match[1]!),
   );
-  const available =
+  const instead =
     mediaPaths.length > 0
-      ? `The library has: ${mediaPaths.map((path) => `/${path}`).join(', ')}.`
-      : 'The library is empty, so the page cannot use any /media/ file.';
+      ? `The library has: ${mediaPaths.map((path) => `/${path}`).join(', ')}. Use one of those, or ${IMAGELESS_SPACE}`
+      : `The library is empty, so the page cannot use any /media/ file. Take it out and ${IMAGELESS_SPACE}`;
   return [...referenced]
     .filter((path) => !known.has(path))
     .map((path) => ({
       severity: 'error' as const,
       check: 'media',
-      detail: `The code references /${path}, which is not in the media library, so it will show as broken. ${available} Use one of those, or paint the space in CSS instead.`,
+      detail: `The code references /${path}, which is not in the media library, so it will show as broken. ${instead}`,
     }));
 }
 

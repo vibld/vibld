@@ -125,6 +125,43 @@ describe('the stock photo query', () => {
       'park cleanup north',
     );
   });
+
+  it('leaves out how long a shift or the page is', () => {
+    for (const [prompt, query] of [
+      // The builder's own first example (`ORGANIZER_EXAMPLES`).
+      [
+        'A sign-up sheet for our park cleanup on Saturday, April 18: three two-hour shifts of 12 people each, a list of things to bring, and where to meet.',
+        'park cleanup people',
+      ],
+      [
+        'A sign-up for our food drive: two 3-hour shifts at the pantry.',
+        'food drive pantry',
+      ],
+      ['A one-page site for a pottery studio.', 'pottery studio'],
+      ['A game-day watch party.', 'game-day watch party'],
+      ['A farm with two-day-old chicks.', 'farm two-day-old chicks'],
+    ] as const) {
+      assert.equal(stockPhotoQuery(prompt), query);
+    }
+  });
+
+  it('keeps one of those words where it is part of a name', () => {
+    for (const [prompt, query] of [
+      ['A page for our track meet.', 'track meet'],
+      [
+        'A volunteer sign-up for our swim meet: timers, runners and snacks.',
+        'volunteer swim meet',
+      ],
+      ['A page for our gymnastics meet.', 'gymnastics meet'],
+      ['A site for our slot car racing club.', 'slot car racing'],
+      ['A stick shift driving school.', 'stick shift driving'],
+      // Still an arrangement: the verb, and a slot to fill.
+      ['A picnic page. Families meet at the lake.', 'picnic families lake'],
+      ['A blood drive with a slot for donors.', 'blood drive donors'],
+    ] as const) {
+      assert.equal(stockPhotoQuery(prompt), query);
+    }
+  });
 });
 
 describe('reading what a service returned', () => {
@@ -331,6 +368,24 @@ describe('stock photos in the prompt', () => {
       mediaSection([], [])!,
       /Unless the request asks for an illustration, never build a picture/,
     );
+  });
+
+  it('counts a figure, and a change to a drawing, as asking for one', () => {
+    const asks =
+      /A request for a drawing or an interactive figure, or to change one the project already has, asks for an illustration\./;
+    const figure = buildUserPrompt(
+      { prompt: 'A cafe site with an isometric kiosk visitors can click.' },
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      [],
+    );
+    assert.match(figure, /^INTERACTIVE FIGURES$/m);
+    assert.match(figure, asks);
+    assert.match(stockPhotoSection(photos, true)!, asks);
   });
 
   it('reaches the build prompt', () => {
