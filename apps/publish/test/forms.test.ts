@@ -506,7 +506,7 @@ describe('Turnstile on forms', () => {
         documentElement: {},
         head: { appendChild: () => {} },
         querySelectorAll: () => forms,
-        createElement: () => ({ setAttribute: () => {} }),
+        createElement: () => ({ setAttribute: () => {}, style: {} }),
       },
     };
     page.window = page;
@@ -566,6 +566,86 @@ describe('Turnstile on forms', () => {
     page.turnstile = { render: () => 1 };
     (page.__vibldTsReady as () => void)();
     assert.deepEqual(placed, ['above the button', 'end']);
+  });
+
+  /** Runs the loader on one stand-in form and returns what it rendered. */
+  const renderOne = (colorScheme: string, flexDirection = 'row') => {
+    const style: { position?: string; cssText?: string } = {};
+    const widget = { setAttribute: () => {}, style };
+    const form: Record<string, unknown> = {
+      tagName: 'FORM',
+      nodeType: 1,
+      style: {},
+      getAttribute: () => '/__vibld/forms/rsvp',
+      addEventListener: () => {},
+      appendChild: () => {},
+      querySelector: () => null,
+    };
+    // A canvas that stays clear: nothing behind the form has a background.
+    const canvas = {
+      getContext: () => ({
+        clearRect: () => {},
+        fillRect: () => {},
+        getImageData: () => ({ data: [0, 0, 0, 0] }),
+      }),
+    };
+    let options: Record<string, unknown> = {};
+    const page: Record<string, unknown> = {
+      location: { href: 'https://acme.vibld-preview.dev/' },
+      URL,
+      MutationObserver: class {
+        observe() {}
+      },
+      getComputedStyle: () => ({
+        backgroundColor: '',
+        colorScheme,
+        flexDirection,
+      }),
+      document: {
+        documentElement: {},
+        head: { appendChild: () => {} },
+        querySelectorAll: () => [form],
+        createElement: (tag: string) => (tag === 'canvas' ? canvas : widget),
+      },
+    };
+    page.window = page;
+    runInNewContext(
+      formsLoader('k').replace(/^<script[^>]*>|<\/script>$/g, ''),
+      page,
+    );
+    page.turnstile = {
+      render: (_: unknown, given: Record<string, unknown>) => {
+        options = given;
+        return 1;
+      },
+    };
+    (page.__vibldTsReady as () => void)();
+    return { widget, form, options };
+  };
+
+  it('keeps the widget out of the layout until a visitor has to tick it', () => {
+    const { widget, form, options } = renderOne('normal');
+    // In the flow it would take a grid cell or a gap and move the button.
+    assert.equal(widget.style.position, 'absolute');
+
+    (options['before-interactive-callback'] as () => void)();
+    assert.match(widget.style.cssText ?? '', /margin:12px 0/);
+    assert.match(widget.style.cssText ?? '', /grid-column:1\/-1/);
+    assert.doesNotMatch(widget.style.cssText ?? '', /absolute/);
+    assert.match(widget.style.cssText ?? '', /width:100%/);
+    assert.deepEqual(form.style, { flexWrap: 'wrap' });
+
+    // A column with a set height would wrap the button into a second column.
+    const stacked = renderOne('normal', 'column');
+    (stacked.options['before-interactive-callback'] as () => void)();
+    assert.deepEqual(stacked.form.style, {});
+  });
+
+  it("matches the browser's own background when the page sets none", () => {
+    assert.equal(renderOne('normal').options.theme, 'light');
+    assert.equal(renderOne('dark').options.theme, 'dark');
+    // That page follows the visitor's system, so the widget does too.
+    assert.equal(renderOne('light dark').options.theme, 'auto');
   });
 
   it('tells a plain post from a script', () => {
