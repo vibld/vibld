@@ -110,6 +110,44 @@ describe('the model catalogue', () => {
   });
 });
 
+describe('what a note says about price', () => {
+  // Prose beside the rates, which no check read: Flash was still "cheapest
+  // of all" with both Lunas below it.
+  it('calls a model the cheapest only where nothing it names costs less', () => {
+    for (const model of HOSTED) {
+      const claim = /cheapest (of all|Claude|GPT-6)/i.exec(model.note);
+      if (!claim) continue;
+      const named = claim[1] === 'of all' ? '' : claim[1]!;
+      for (const other of HOSTED) {
+        if (!other.label.startsWith(named)) continue;
+        assert.ok(
+          other.inputMicroUsd >= model.inputMicroUsd &&
+            other.outputMicroUsd >= model.outputMicroUsd,
+          `${model.id} says "${claim[0]}", and ${other.id} costs less`,
+        );
+      }
+    }
+  });
+
+  it('calls a model cheaper than a family only where every version costs more', () => {
+    for (const model of HOSTED) {
+      const claim = /cheaper than any (\w+)(?: or (\w+))?/.exec(model.note);
+      if (!claim) continue;
+      for (const family of claim.slice(1).filter(Boolean)) {
+        const versions = HOSTED.filter((other) => other.label.includes(family));
+        assert.ok(versions.length > 0, `no model is a ${family}`);
+        for (const other of versions) {
+          assert.ok(
+            other.inputMicroUsd > model.inputMicroUsd &&
+              other.outputMicroUsd > model.outputMicroUsd,
+            `${model.id} says "${claim[0]}", and ${other.id} costs no more`,
+          );
+        }
+      }
+    }
+  });
+});
+
 describe('effort support', () => {
   it('marks Haiku as rejecting it, and the 1M-context Claudes as accepting', () => {
     assert.equal(findModel('claude-haiku-4-5')?.supportsEffort, false);

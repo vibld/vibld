@@ -41,37 +41,41 @@ import {
 import type { PlanEconomics, PriceFinding } from '@vibld/ai';
 
 import { TIER_INCLUDED_MICRO_USD } from '../worker/entitlement.ts';
-import { TOPUP_CREDIT_USD_CENTS } from '../worker/stripe-client.ts';
+import {
+  PRICE_USD_CENTS,
+  TOPUP_CREDIT_USD_CENTS,
+} from '../worker/stripe-client.ts';
 
 /**
- * The price table (docs/decisions.md L36, L38). The prices themselves live
- * in Stripe; the model spend each includes is read from the code that
- * grants it, so the two halves of each margin cannot drift apart silently.
+ * The price table (docs/decisions.md L36, L38). Both halves of each margin
+ * are read from the code that states them: what Stripe charges, and the
+ * model spend each plan grants. The prices were written out here once, and
+ * the margins stayed at the old ones when D155 and D156 lowered them.
  */
 const PLANS: readonly PlanEconomics[] = [
   {
     name: 'Build, monthly',
-    priceUsd: 29,
+    priceUsd: PRICE_USD_CENTS.buildMonthly / 100,
     includedModelSpendUsd: TIER_INCLUDED_MICRO_USD.build / 1_000_000,
   },
   {
     name: 'Ship, monthly',
-    priceUsd: 99,
+    priceUsd: PRICE_USD_CENTS.shipMonthly / 100,
     includedModelSpendUsd: TIER_INCLUDED_MICRO_USD.ship / 1_000_000,
   },
   {
     name: 'Build, annual',
-    priceUsd: 290,
+    priceUsd: PRICE_USD_CENTS.buildAnnual / 100,
     includedModelSpendUsd: (12 * TIER_INCLUDED_MICRO_USD.build) / 1_000_000,
   },
   {
     name: 'Ship, annual',
-    priceUsd: 990,
+    priceUsd: PRICE_USD_CENTS.shipAnnual / 100,
     includedModelSpendUsd: (12 * TIER_INCLUDED_MICRO_USD.ship) / 1_000_000,
   },
   {
     name: 'Top-up',
-    priceUsd: 20,
+    priceUsd: PRICE_USD_CENTS.topup / 100,
     includedModelSpendUsd: TOPUP_CREDIT_USD_CENTS / 100,
   },
 ];

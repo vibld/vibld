@@ -1,5 +1,5 @@
 {
-  "readOn": "2026-09-26",
+  "readOn": "2026-12-27",
   "prices": [
     {
       "provider": "anthropic",
@@ -10,7 +10,7 @@
         "cache-read": 0.2,
         "cache-write": 10
       },
-      "source": "https://platform.claude.com/docs/en/models/fable-5-2/overview"
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing"
     },
     {
       "provider": "anthropic",
@@ -40,7 +40,7 @@
       "rates": {
         "input": 2,
         "output": 10,
-        "cache-read": 0.2,
+        "cache-read": 0.1,
         "cache-write": 2.5
       },
       "source": "https://platform.claude.com/docs/en/about-claude/pricing"
@@ -211,6 +211,50 @@
       "source": "https://platform.claude.com/docs/en/about-claude/pricing"
     },
     {
+      "provider": "anthropic",
+      "model": "claude-mythos-5-2",
+      "rates": {
+        "input": 8,
+        "output": 40,
+        "cache-read": 0.2,
+        "cache-write": 10
+      },
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing"
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-opus-5-6",
+      "rates": {
+        "input": 4,
+        "output": 20,
+        "cache-read": 0.2,
+        "cache-write": 5
+      },
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing"
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-sonnet-5-6",
+      "rates": {
+        "input": 2,
+        "output": 10,
+        "cache-read": 0.1,
+        "cache-write": 2.5
+      },
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing"
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-haiku-5-5",
+      "rates": {
+        "input": 0.1,
+        "output": 0.5,
+        "cache-read": 0.01,
+        "cache-write": 0.125
+      },
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing"
+    },
+    {
       "provider": "openai",
       "model": "gpt-6-astra",
       "rates": {
@@ -247,10 +291,10 @@
       "provider": "openai",
       "model": "gpt-5.6-sol",
       "rates": {
-        "input": 4,
-        "output": 20,
-        "cache-read": 0.4,
-        "cache-write": 5
+        "input": 5,
+        "output": 30,
+        "cache-read": 0.5,
+        "cache-write": 6.25
       },
       "source": "https://developers.openai.com/api/docs/pricing"
     },
@@ -314,6 +358,331 @@
         "input": 5,
         "output": 25,
         "cache-read": 0.5
+      },
+      "source": "https://developers.openai.com/api/docs/pricing"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6.3-astra",
+      "rates": {
+        "input": 8,
+        "output": 40,
+        "cache-read": 0.4,
+        "cache-write": 10
+      },
+      "source": "https://developers.openai.com/api/docs/pricing"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6.2-sol",
+      "rates": {
+        "input": 2,
+        "output": 10,
+        "cache-read": 0.1,
+        "cache-write": 2.5
+      },
+      "source": "https://developers.openai.com/api/docs/pricing"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6.1-terra",
+      "rates": {
+        "input": 1,
+        "output": 5,
+        "cache-read": 0.05,
+        "cache-write": 1.25
+      },
+      "source": "https://developers.openai.com/api/docs/pricing"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6.2-astra",
+      "rates": {
+        "input": 8,
+        "output": 40,
+        "cache-read": 0.4,
+        "cache-write": 10
+      },
+      "source": "https://developers.openai.com/api/docs/pricing"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6.1-sol",
+      "rates": {
+        "input": 2,
+        "output": 10,
+        "cache-read": 0.1,
+        "cache-write": 2.5
+      },
+      "source": "https://developers.openai.com/api/docs/pricing"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-5.5",
+      "rates": {
+        "input": 5,
+        "output": 30,
+        "cache-read": 0.5
+      },
+      "source": "https://developers.openai.com/api/docs/pricing"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-5.4",
+      "rates": {
+        "input": 2.5,
+        "output": 15,
+        "cache-read": 0.25
+      },
+      "source": "https://developers.openai.com/api/docs/pricing"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-5.4-mini",
+      "rates": {
+        "input": 0.75,
+        "output": 4.5,
+        "cache-read": 0.075
+      },
+      "source": "https://developers.openai.com/api/docs/pricing"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-5.4-nano",
+      "rates": {
+        "input": 0.2,
+        "output": 1.25,
+        "cache-read": 0.02
+      },
+      "source": "https://developers.openai.com/api/docs/pricing"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-5.2",
+      "rates": {
+        "input": 1.75,
+        "output": 14,
+        "cache-read": 0.175
+      },
+      "source": "https://developers.openai.com/api/docs/pricing"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-5.1",
+      "rates": {
+        "input": 1.25,
+        "output": 10,
+        "cache-read": 0.125
+      },
+      "source": "https://developers.openai.com/api/docs/pricing"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-4.1",
+      "rates": {
+        "input": 2,
+        "output": 8,
+        "cache-read": 0.5
+      },
+      "source": "https://developers.openai.com/api/docs/pricing"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-4.1-mini",
+      "rates": {
+        "input": 0.4,
+        "output": 1.6,
+        "cache-read": 0.1
+      },
+      "source": "https://developers.openai.com/api/docs/pricing"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-4o",
+      "rates": {
+        "input": 2.5,
+        "output": 10,
+        "cache-read": 1.25
+      },
+      "source": "https://developers.openai.com/api/docs/pricing"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-4o-mini",
+      "rates": {
+        "input": 0.15,
+        "output": 0.6,
+        "cache-read": 0.075
+      },
+      "source": "https://developers.openai.com/api/docs/pricing"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6.2-cyber",
+      "rates": {
+        "input": 40,
+        "output": 200,
+        "cache-read": 2,
+        "cache-write": 50
+      },
+      "source": "https://developers.openai.com/api/docs/pricing"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6-cyber",
+      "rates": {
+        "input": 20,
+        "output": 100,
+        "cache-read": 2,
+        "cache-write": 25
+      },
+      "source": "https://developers.openai.com/api/docs/pricing"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-5.5-cyber-preview",
+      "rates": {
+        "input": 12.5,
+        "output": 75,
+        "cache-read": 1.25
+      },
+      "source": "https://developers.openai.com/api/docs/pricing"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6-rosalind",
+      "rates": {
+        "input": 10,
+        "output": 50,
+        "cache-read": 1,
+        "cache-write": 12.5
+      },
+      "source": "https://developers.openai.com/api/docs/pricing"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-rosalind-discovery",
+      "rates": {
+        "input": 5,
+        "output": 25,
+        "cache-read": 0.5
+      },
+      "source": "https://developers.openai.com/api/docs/pricing"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6.3-astra-law",
+      "rates": {
+        "input": 8,
+        "output": 40,
+        "cache-read": 0.4,
+        "cache-write": 10
+      },
+      "source": "https://developers.openai.com/api/docs/pricing"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6.2-astra-law",
+      "rates": {
+        "input": 8,
+        "output": 40,
+        "cache-read": 0.4,
+        "cache-write": 10
+      },
+      "source": "https://developers.openai.com/api/docs/pricing"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6-astra-law",
+      "rates": {
+        "input": 10,
+        "output": 50,
+        "cache-read": 1
+      },
+      "source": "https://developers.openai.com/api/docs/pricing"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6.3-astra-healthcare",
+      "rates": {
+        "input": 8,
+        "output": 40,
+        "cache-read": 0.4,
+        "cache-write": 10
+      },
+      "source": "https://developers.openai.com/api/docs/pricing"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6.2-astra-healthcare",
+      "rates": {
+        "input": 8,
+        "output": 40,
+        "cache-read": 0.4,
+        "cache-write": 10
+      },
+      "source": "https://developers.openai.com/api/docs/pricing"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6.2-sol-healthcare",
+      "rates": {
+        "input": 2,
+        "output": 10,
+        "cache-read": 0.1,
+        "cache-write": 2.5
+      },
+      "source": "https://developers.openai.com/api/docs/pricing"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6-astra-healthcare",
+      "rates": {
+        "input": 10,
+        "output": 50,
+        "cache-read": 1
+      },
+      "source": "https://developers.openai.com/api/docs/pricing"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6.1-sol-healthcare",
+      "rates": {
+        "input": 2,
+        "output": 10,
+        "cache-read": 0.1
+      },
+      "source": "https://developers.openai.com/api/docs/pricing"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6.1-terra-healthcare",
+      "rates": {
+        "input": 1,
+        "output": 5,
+        "cache-read": 0.05,
+        "cache-write": 1.25
+      },
+      "source": "https://developers.openai.com/api/docs/pricing"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6-luna-healthcare",
+      "rates": {
+        "input": 0.1,
+        "output": 0.5,
+        "cache-read": 0.01,
+        "cache-write": 0.125
+      },
+      "source": "https://developers.openai.com/api/docs/pricing"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-5-search-api",
+      "rates": {
+        "input": 1.25,
+        "output": 10,
+        "cache-read": 0.125
       },
       "source": "https://developers.openai.com/api/docs/pricing"
     },

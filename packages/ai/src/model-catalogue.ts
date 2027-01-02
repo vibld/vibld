@@ -22,7 +22,7 @@
  *
  * Every figure was read off the vendor's own pricing and model pages, not
  * recalled: Anthropic's pricing page, OpenAI's pricing and model pages, and
- * DeepSeek's pricing page. Last checked in full on 2026-09-26
+ * DeepSeek's pricing page. Last checked in full on 2026-12-27
  * (`CATALOGUE_VERIFIED_ON`).
  *
  * No model is left out for being older or superseded. Which model someone
@@ -82,10 +82,10 @@ export interface ModelChoice {
    * provider's usual fraction of the input rate.
    *
    * Optional, and absence means "the provider's ratio holds here". It does
-   * not hold for Claude Opus 5.5 (a twentieth of input), Claude Fable 5.1 (a
-   * fortieth) or either DeepSeek model (a fiftieth and a thirtieth at peak),
-   * and priced by the provider-wide tenth each of them billed its cached
-   * tokens at two to five times their cost.
+   * not hold for Claude Opus 5.5 or Sonnet 5.5 (a twentieth of input),
+   * Claude Fable 5.1 (a fortieth) or either DeepSeek model (a fiftieth and a
+   * thirtieth at peak), and priced by the provider-wide tenth each of them
+   * billed its cached tokens at two to five times their cost.
    */
   cacheReadMicroUsd?: number;
 }
@@ -135,7 +135,7 @@ export interface ModelChoice {
  * endpoints do serve is checked daily by `served-check.ts`, off the request
  * path rather than in front of every run, and prices by `price-check.ts`.
  */
-export const CATALOGUE_VERIFIED_ON = '2026-09-26';
+export const CATALOGUE_VERIFIED_ON = '2026-12-27';
 
 /** How long the figures above may go unchecked before the tests say so. */
 export const MAX_CATALOGUE_AGE_DAYS = 180;
@@ -287,6 +287,8 @@ export const MODEL_CATALOGUE: readonly ModelChoice[] = [
     contextWindow: 1_000_000,
     maxOutputTokens: 128_000,
     supportsEffort: true,
+    // Half of what it was until 2026-10-07: a twentieth of its input rate.
+    cacheReadMicroUsd: 0.1,
   },
   {
     id: 'claude-sonnet-5',
@@ -340,7 +342,7 @@ export const MODEL_CATALOGUE: readonly ModelChoice[] = [
     id: 'gpt-6-sol',
     provider: 'openai',
     label: 'GPT-6 Sol',
-    note: 'The GPT-6 middle tier, at half the price of GPT-5.6 Sol.',
+    note: 'The GPT-6 middle tier, at less than half the price of GPT-5.6 Sol.',
     inputMicroUsd: 2,
     outputMicroUsd: 10,
     contextWindow: 1_050_000,
@@ -362,11 +364,11 @@ export const MODEL_CATALOGUE: readonly ModelChoice[] = [
     id: 'gpt-5.6-sol',
     provider: 'openai',
     label: 'GPT-5.6 Sol',
-    // OpenAI calls this promotional pricing, "available at least through
-    // November 21, 2026". The pricing routine is what notices when it ends.
-    note: 'Strong and mid-priced. Schema-enforced output.',
-    inputMicroUsd: 4,
-    outputMicroUsd: 20,
+    // The list price. OpenAI's promotional $4 and $20, which it promised at
+    // least through November 21, 2026, has ended.
+    note: 'Strong, at over twice the price of GPT-6 Sol. Schema-enforced output.',
+    inputMicroUsd: 5,
+    outputMicroUsd: 30,
     contextWindow: 1_050_000,
     maxOutputTokens: 128_000,
     supportsEffort: true,
@@ -397,7 +399,7 @@ export const MODEL_CATALOGUE: readonly ModelChoice[] = [
     id: 'deepseek-flash',
     provider: 'deepseek',
     label: 'DeepSeek Flash',
-    note: 'Cheapest of all. JSON mode, so the shape is checked rather than enforced.',
+    note: 'Cheap. JSON mode, so the shape is checked rather than enforced.',
     inputMicroUsd: 0.3,
     outputMicroUsd: 1.2,
     contextWindow: 1_000_000,
@@ -410,7 +412,7 @@ export const MODEL_CATALOGUE: readonly ModelChoice[] = [
     id: 'deepseek-v4-pro',
     provider: 'deepseek',
     label: 'DeepSeek V4 Pro',
-    note: 'Stronger than Flash, still far cheaper than any Claude.',
+    note: 'Stronger than Flash, still cheaper than any Sonnet or Opus.',
     inputMicroUsd: 1.32,
     outputMicroUsd: 3.96,
     contextWindow: 1_000_000,
