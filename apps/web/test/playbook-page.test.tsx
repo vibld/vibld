@@ -75,6 +75,18 @@ describe('PlaybookPage', () => {
     view.unmount();
   });
 
+  it('gives organizers a line about email that the rest of the guide keeps to', () => {
+    const section = (id: string) =>
+      PLAYBOOK.sections.find((candidate) => candidate.id === id)!;
+    // What the guide goes on to have them send: two reminders, then thanks.
+    assert.match(section('remind').title, /twice/);
+    assert.match(section('day-of').summary, /thank-you/);
+    const promise = section('ask').paragraphs.find((paragraph) =>
+      paragraph.includes('We use your email'),
+    );
+    assert.match(promise ?? '', /two reminders and a thank-you/);
+  });
+
   it('waits while it cannot tell', async () => {
     const view = await mount(null);
     assert.match(view.text(), /Loading/);

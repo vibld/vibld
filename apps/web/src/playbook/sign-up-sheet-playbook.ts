@@ -73,7 +73,7 @@ export const PLAYBOOK = {
       paragraphs: [
         'Every extra question costs you sign-ups. A name and an email (or a phone number) are enough to confirm a shift and send a reminder.',
         'Ask for anything else only if you will act on it: a T-shirt size if you are ordering shirts, an age if the job has a minimum, a note field for allergies at a food event.',
-        'Say what you will do with what people give you, in one line: "We use your email only to confirm your shift and send one reminder."',
+        'Say what you will do with what people give you, in one line: "We use your email only about volunteering with us: your shift, two reminders and a thank-you."',
       ],
     },
     {
